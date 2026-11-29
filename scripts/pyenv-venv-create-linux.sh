@@ -69,7 +69,7 @@ cd "$ROOT_DIR"
 export PYTHONPATH=""   # clean python path => for me, remove ROS stuff 
 source $ENV_PATH/bin/activate  
 
-pip3 install --upgrade pip "setuptools<81" wheel --no-cache-dir
+pip3 install --upgrade pip setuptools wheel --no-cache-dir
 if [ -d ~/.cache/pip/selfcheck ]; then
     rm -r ~/.cache/pip/selfcheck/
 fi 
@@ -87,7 +87,7 @@ MAKEFLAGS_OPTION="-j$(nproc)"
 # install required packages (basic packages, some unresolved conflicts may be resolved by the next steps)
 #MAKEFLAGS="$MAKEFLAGS_OPTION" pip3 install -r requirements-pip3.txt #-vvv
 
-pip install --upgrade pip "setuptools<81" wheel build
+pip install --upgrade pip setuptools wheel build
 ensure_pyqt5 "$(which python3)"
 pip install -e .
 

@@ -149,7 +149,7 @@ function ensure_pip(){
     print_yellow "pip is missing for ${python_exe}; bootstrapping..."
 
     if "$python_exe" -m ensurepip --upgrade &>/dev/null; then
-        "$python_exe" -m pip install --upgrade pip "setuptools<81" wheel
+        "$python_exe" -m pip install --upgrade pip setuptools wheel
         return 0
     fi
 

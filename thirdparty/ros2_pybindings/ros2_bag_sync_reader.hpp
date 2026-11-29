@@ -67,7 +67,11 @@ namespace rb2_storage_ns = rosbag2_storage;
 #include <mutex>
 #include <thread>
 
+#if __has_include(<cv_bridge/cv_bridge.hpp>)  // humble and later (jazzy dropped cv_bridge.h)
+#include <cv_bridge/cv_bridge.hpp>
+#else  // foxy
 #include <cv_bridge/cv_bridge.h>
+#endif
 #include <opencv2/core.hpp>
 #include <opencv2/highgui.hpp>
 #include <opencv2/imgproc.hpp>

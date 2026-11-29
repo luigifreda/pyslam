@@ -57,6 +57,13 @@ endif()
 
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/lib)
 
+# cv_bridge: jazzy only exports the cv_bridge::cv_bridge target (cv_bridge_INCLUDE_DIRS is empty)
+if(TARGET cv_bridge::cv_bridge)
+  set(CV_BRIDGE_LIBS cv_bridge::cv_bridge)
+else()
+  set(CV_BRIDGE_LIBS ${cv_bridge_LIBRARIES})
+endif()
+
 # Python module
 pybind11_add_module(ros2_pybindings
   ros2_pybindings.cpp
@@ -83,7 +90,7 @@ target_link_libraries(ros2_pybindings
     rosbag2_cpp::rosbag2_cpp
     message_filters::message_filters
     rosbag2_storage::rosbag2_storage
-    ${cv_bridge_LIBRARIES}
+    ${CV_BRIDGE_LIBS}
     ${OpenCV_LIBS}
 )
 

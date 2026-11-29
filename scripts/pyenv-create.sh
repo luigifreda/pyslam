@@ -115,7 +115,7 @@ pyenv local "$ENV_NAME"
 
 # --- Upgrade packaging tooling inside the selected env ---
 echo "📦 Upgrading pip/setuptools/wheel in '$ENV_NAME'..."
-PYENV_VERSION="$ENV_NAME" python -m pip install --upgrade pip "setuptools<81" wheel
+PYENV_VERSION="$ENV_NAME" python -m pip install --upgrade pip setuptools wheel
 
 echo
 echo "✅ Environment '$ENV_NAME' using Python $PY_VERSION is ready."

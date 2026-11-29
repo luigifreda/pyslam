@@ -82,7 +82,7 @@ MAKEFLAGS_OPTION="-j$(nproc)"
 # install required packages (basic packages, some unresolved conflicts may be resolved by the next steps)
 #MAKEFLAGS="$MAKEFLAGS_OPTION" pip3 install -r requirements-pip3.txt #-vvv
 
-pip install --upgrade pip "setuptools<81" wheel build
+pip install --upgrade pip setuptools wheel build
 pip install -e .
 
 

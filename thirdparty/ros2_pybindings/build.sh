@@ -43,7 +43,13 @@ OpenCV_DIR="$SCRIPT_DIR/../opencv/install/lib/cmake/opencv4"
 # Check if OpenCV_DIR was already set in the external options
 if [[ ! "$EXTERNAL_OPTIONS" == *"OpenCV_DIR"* ]]; then
     EXTERNAL_OPTIONS="$EXTERNAL_OPTIONS -DOpenCV_DIR=$OpenCV_DIR"
-fi 
+fi
+
+# Use the active (pyslam) python: otherwise find_package(Python3) may pick the newest python on PATH,
+# so the module is built for the wrong interpreter and ament (jazzy) runs its helpers with a python lacking catkin_pkg.
+if [[ ! "$EXTERNAL_OPTIONS" == *"Python3_EXECUTABLE"* ]]; then
+    EXTERNAL_OPTIONS="$EXTERNAL_OPTIONS -DPython3_EXECUTABLE=$(command -v python3)"
+fi
 
 echo "EXTERNAL_OPTIONS: $EXTERNAL_OPTIONS"
 
@@ -79,12 +85,6 @@ if [ -n "$ROS2_INSTALL_PATH" ]; then
         echo "⚠️ Skipping ros2_pybindings: missing ROS 2 packages in $ROS2_INSTALL_PATH:$MISSING_ROS2_PKGS"
         echo "   Install them (e.g. sudo apt install ros-<distro>-cv-bridge) and rerun this script."
         exit 0
-    fi
-
-    # ament's CMake helpers run with the active python and import pkg_resources (removed in setuptools>=81)
-    if ! python3 -c "import pkg_resources" &>/dev/null; then
-        echo "pkg_resources not available: installing setuptools<81 for ament"
-        python3 -m pip install "setuptools<81"
     fi
 
     source $ROS2_INSTALL_PATH/setup.bash

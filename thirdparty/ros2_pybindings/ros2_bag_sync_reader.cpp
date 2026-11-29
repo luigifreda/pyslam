@@ -47,6 +47,15 @@ namespace fs_compat = rcpputils::fs;
 
 #define VERBOSE 0
 
+// Bag message timestamp in seconds: jazzy renamed time_stamp to recv_timestamp (plus send_timestamp)
+template <typename BagMsgPtr> static inline double bag_msg_stamp_sec(const BagMsgPtr &bag_msg) {
+#if defined(WITH_JAZZY) || defined(WITH_ROLLING)
+    return static_cast<double>(bag_msg->recv_timestamp) * 1e-9;
+#else
+    return static_cast<double>(bag_msg->time_stamp) * 1e-9;
+#endif
+}
+
 void visualize_depth_image(const std::string &topic_name,
                            const sensor_msgs::msg::Image::ConstSharedPtr &msg,
                            const std::string &window_name = "Depth Image") {
@@ -170,7 +179,7 @@ void Ros2BagSyncReaderATS::get_topic_timestamps_and_counts() {
             continue;
         }
         auto topic = bag_msg->topic_name;
-        double stamp = static_cast<double>(bag_msg->time_stamp) * 1e-9;
+        double stamp = bag_msg_stamp_sec(bag_msg);
         topic_timestamps[topic].push_back(stamp);
         topic_counts[topic]++;
     }
@@ -639,7 +648,7 @@ void Ros2BagAsyncReaderATS::get_topic_timestamps_and_counts() {
             continue;
         }
         auto topic = bag_msg->topic_name;
-        double stamp = static_cast<double>(bag_msg->time_stamp) * 1e-9;
+        double stamp = bag_msg_stamp_sec(bag_msg);
         topic_timestamps[topic].push_back(stamp);
         topic_counts[topic]++;
     }
