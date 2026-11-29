@@ -120,3 +120,6 @@ DIRECT_SLAM.monocular.mode: semi_direct
 DIRECT_SLAM.monocular.num_features: 400
 DIRECT_SLAM.monocular.max_seeds: 800
 DIRECT_SLAM.monocular.max_seed_updates: 200
+# New keyframe once the camera has moved 8% of the median scene depth since the latest one.
+# semi_direct aligns every frame to that keyframe; on KITTI mono this keeps tracking much longer.
+DIRECT_SLAM.monocular.keyframe_max_translation_ratio: 0.08
