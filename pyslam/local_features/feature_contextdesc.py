@@ -81,6 +81,10 @@ class ContextDescFeature2D(BaseFeature2D):
 
         self.loc_model_path = self.model_base_path + "pretrained/contextdesc++"
         self.reg_model_path = self.model_base_path + "pretrained/retrieval_model"
+        from pyslam.visual_models.legacy_weights import ensure_legacy_weights
+
+        ensure_legacy_weights(self.loc_model_path)  # downloaded on first use
+        ensure_legacy_weights(self.reg_model_path)
 
         if self.model_type == "pb":
             reg_model_path = os.path.join(self.reg_model_path, "reg.pb")

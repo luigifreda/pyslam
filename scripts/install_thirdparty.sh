@@ -192,8 +192,7 @@ if [ ! -d ml_depth_pro ]; then
     #git checkout b2cd0d51daa95e49277a9f642f7fd736b7f9e91d # use this commit if you hit any problems
 
     git apply ../ml_depth_pro.patch
-
-    source get_pretrained_models.sh   # Files will be downloaded to `ml_depth_pro/checkpoints` directory. 
+    # NOTE: checkpoints/depth_pro.pt is downloaded on first use (pyslam/visual_models/legacy_weights.json)
 fi
 
 cd $ROOT_DIR
@@ -201,15 +200,6 @@ cd $ROOT_DIR
 
 print_blue "=================================================================="
 print_blue "Configuring and building thirdparty/depth_anything_v2 ..."
-
-if [[ -n "$CONDA_PREFIX" && -x "$CONDA_PREFIX/bin/python" ]]; then
-    PYTHON_EXE="$CONDA_PREFIX/bin/python"
-else
-    PYTHON_EXE=$(which python3)
-fi
-ensure_python_package "$PYTHON_EXE" "requests" requests || exit 1
-ensure_python_package "$PYTHON_EXE" "gdown" gdown || exit 1
-ensure_python_package "$PYTHON_EXE" "tqdm" tqdm || exit 1
 
 cd thirdparty
 if [ ! -d depth_anything_v2 ]; then
@@ -220,12 +210,7 @@ if [ ! -d depth_anything_v2 ]; then
     git apply ../depth_anything_v2.patch
     cd ..
 fi
-
-if [ -f depth_anything_v2/download_metric_models.py ]; then
-    cd depth_anything_v2
-    "$PYTHON_EXE" download_metric_models.py
-    cd ..
-fi
+# NOTE: the metric checkpoints are downloaded on first use (pyslam/visual_models/legacy_weights.json)
 
 cd $ROOT_DIR
 
@@ -246,8 +231,7 @@ if [ ! -d raft_stereo ]; then
     cd raft_stereo
     #git checkout 6068c1a26f84f8132de10f60b2bc0ce61568e085 # use this commit if you hit any problems
 
-    # no local patch needed: upstream 6e93ed2 fixed the Dropbox link and the models.zip cleanup
-    ./download_models.sh
+    # NOTE: models/ is downloaded on first use (pyslam/visual_models/legacy_weights.json)
 fi
 
 cd $ROOT_DIR
@@ -263,8 +247,7 @@ if [ ! -d crestereo ]; then
     #git checkout ad3a1613bdedd88b93247e5f002cb7c80799762d # use this commit if you hit any problems
 
     git apply ../crestereo.patch
-    
-    ./download_models.py
+    # NOTE: models/ is downloaded on first use (pyslam/visual_models/legacy_weights.json)
 fi
 
 cd $ROOT_DIR
@@ -279,8 +262,7 @@ if [ ! -d crestereo_pytorch ]; then
     #git checkout b6c7a9fe8dc2e9e56ba7b96f4677312309282d15 # use this commit if you hit any problems
 
     git apply ../crestereo_pytorch.patch
-    
-    ./download_models.py
+    # NOTE: models/ is downloaded on first use (pyslam/visual_models/legacy_weights.json)
 fi
 
 cd $ROOT_DIR
@@ -308,11 +290,7 @@ if [ "$CUDA_VERSION" != "0" ]; then
             python setup.py build_ext --inplace
         fi
         cd ../../../../    
-        make_dir checkpoints
-        cd checkpoints
-        if [ ! -f MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth ]; then
-            wget https://download.europe.naverlabs.com/ComputerVision/MASt3R/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth
-        fi
+        # NOTE: checkpoints/ is downloaded on first use (pyslam/visual_models/legacy_weights.json)
     fi 
 else
     print_yellow "MASt3R requires CUDA. Skipping..."
@@ -338,14 +316,12 @@ if [ "$CUDA_VERSION" != "0" ]; then
             python setup.py build_ext --inplace
         fi
         cd ../../../
-        make_dir checkpoints
-        cd checkpoints
-        cp $ROOT_DIR/thirdparty/mvdust3r_scripts/download_models.py .
-        python download_models.py
+        # NOTE: checkpoints/ is downloaded on first use (only MVD.pth by default, 6.6 GB),
+        # see pyslam/visual_models/legacy_weights.json
     fi
 
 else 
-    print_yellow "MASt3R requires CUDA. Skipping..."
+    print_yellow "MV-DUSt3R requires CUDA. Skipping..."
 fi
 
 cd $ROOT_DIR

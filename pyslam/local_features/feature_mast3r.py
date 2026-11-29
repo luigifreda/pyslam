@@ -69,7 +69,9 @@ class Mast3rFeature2D:
         else:
             print("Mast3rFeature2D: Using CPU")
 
-        model = AsymmetricMASt3R.from_pretrained(self.model_name).to(device)
+        from pyslam.visual_models.legacy_weights import ensure_legacy_weights
+
+        model = AsymmetricMASt3R.from_pretrained(ensure_legacy_weights(self.model_name)).to(device)
         model = model.to(device).eval()
         self.model = model
 

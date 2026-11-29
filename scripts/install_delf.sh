@@ -57,13 +57,7 @@ cd "$ROOT_DIR"
 cd thirdparty/tensorflow_models/research/delf 
 ${PATH_TO_PROTOC} delf/protos/*.proto --python_out=.
 
-PARAMETERS_DIR=delf/python/examples/parameters/
-mkdir -p $PARAMETERS_DIR
-if [ ! -f $PARAMETERS_DIR/delf_gld_20190411.tar.gz ]; then 
-    echo 'downloading delf model'
-    wget http://storage.googleapis.com/delf/delf_gld_20190411.tar.gz -O $PARAMETERS_DIR/delf_gld_20190411.tar.gz
-    tar -C $PARAMETERS_DIR -xvf $PARAMETERS_DIR/delf_gld_20190411.tar.gz
-fi 
+# NOTE: the delf model parameters are downloaded on first use (pyslam/visual_models/legacy_weights.json)
 
 
 cd "$STARTING_DIR"

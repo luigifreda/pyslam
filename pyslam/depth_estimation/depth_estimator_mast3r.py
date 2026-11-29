@@ -74,7 +74,9 @@ class DepthEstimatorMast3r(DepthEstimator):
         self.min_conf_thr = min_conf_thr
 
         # Load model and preprocessing transform
-        model = AsymmetricMASt3R.from_pretrained(model_name).to(device)
+        from pyslam.visual_models.legacy_weights import ensure_legacy_weights
+
+        model = AsymmetricMASt3R.from_pretrained(ensure_legacy_weights(model_name)).to(device)
         model = model.to(device).eval()
         transform = None
         super().__init__(

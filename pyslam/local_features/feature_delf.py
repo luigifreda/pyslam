@@ -84,6 +84,7 @@ from delf import feature_extractor
 
 delf_base_path = config.cfg.root_folder + "/thirdparty/tensorflow_models/research/delf/delf/python/"
 delf_config_file = delf_base_path + "examples/delf_config_example.pbtxt"
+delf_parameters_path = delf_base_path + "examples/parameters/delf_gld_20190411"
 delf_model_path = delf_base_path + "examples/parameters/delf_gld_20190411/model/"
 delf_mean_path = delf_base_path + "examples/parameters/delf_gld_20190411/pca/mean.datum"
 delf_projection_matrix_path = (
@@ -391,6 +392,9 @@ class DelfFeature2D(BaseFeature2D):
         self.delf_config = delf_config_pb2.DelfConfig()
         with tf.io.gfile.GFile(delf_config_file, "r") as f:
             text_format.Merge(f.read(), self.delf_config)
+        from pyslam.visual_models.legacy_weights import ensure_legacy_weights
+
+        ensure_legacy_weights(delf_parameters_path)  # downloaded on first use
         self.delf_config.model_path = delf_model_path
         self.delf_config.delf_local_config.pca_parameters.mean_path = delf_mean_path
         self.delf_config.delf_local_config.pca_parameters.projection_matrix_path = (

@@ -240,6 +240,9 @@ class SemanticSegmentationEovSeg(SemanticSegmentationBase):
         if not model_weights:
             # Default to convnext-l.pth to match the demo
             default_weights = os.path.join(kEovSegPath, "checkpoints", "convnext-l.pth")
+            from pyslam.visual_models.legacy_weights import ensure_legacy_weights
+
+            ensure_legacy_weights(default_weights)  # downloaded on first use
             if os.path.exists(default_weights):
                 model_weights = default_weights
                 Printer.green(f"EOV-Seg: Using default weights: {model_weights}")

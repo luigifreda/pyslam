@@ -41,14 +41,6 @@ pip install cython scipy shapely timm h5py submitit scikit-image
 pip install open-clip-torch==2.24.0
 
 # download the convnext-l.pth checkpoint for panoptic segmentation
-if [ ! -d "eov_segmentation/checkpoints" ]; then
-    mkdir -p eov_segmentation/checkpoints
-fi 
-
-if [ ! -f "eov_segmentation/checkpoints/convnext-l.pth" ]; then
-    cd eov_segmentation/checkpoints
-    # https://drive.google.com/file/d/1dVfHpzmCOlV6hLfUpd3nHXz62wdB7RY2/view?pli=1
-    gdrive_download "1dVfHpzmCOlV6hLfUpd3nHXz62wdB7RY2" "convnext-l.pth"
-fi 
+# NOTE: checkpoints/convnext-l.pth is downloaded on first use (pyslam/visual_models/legacy_weights.json)
 
 cd $ROOT_DIR

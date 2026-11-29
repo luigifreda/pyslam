@@ -116,8 +116,9 @@ class DepthEstimatorCrestereoMegengine(DepthEstimator):
         if HAS_MEGENGINE:
 
             print("DepthEstimatorCrestereoMegengine: Loading model:", os.path.abspath(model_path))
-            if not os.path.exists(model_path):
-                raise FileNotFoundError(f"Model file not found: {model_path}")
+            from pyslam.visual_models.legacy_weights import ensure_legacy_weights
+
+            ensure_legacy_weights(model_path)  # downloaded on first use; raises if missing and not registered
             pretrained_dict = mge.load(model_path)
             model = crestereo_nets.Model(
                 max_disp=self.max_disparity, mixed_precision=False, test_mode=True

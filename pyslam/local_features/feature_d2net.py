@@ -79,9 +79,10 @@ class D2NetFeature2D(BaseFeature2D):
         print("Using D2NetFeature2D")
         self.lock = RLock()
         self.model_base_path = config.cfg.root_folder + "/thirdparty/d2net/"
-        self.models_path = (
-            self.model_base_path + "models/d2_ots.pth"
-        )  # best performances obtained with 'd2_ots.pth'
+        from pyslam.visual_models.legacy_weights import ensure_legacy_weights
+
+        # best performances obtained with 'd2_ots.pth' (downloaded on first use)
+        self.models_path = ensure_legacy_weights(self.model_base_path + "models/d2_ots.pth")
 
         self.use_relu = use_relu
         self.multiscale = multiscale

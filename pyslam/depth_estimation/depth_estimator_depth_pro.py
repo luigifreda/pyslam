@@ -68,6 +68,9 @@ class DepthEstimatorDepthPro(DepthEstimator):
                 f"DepthEstimatorDepthPro: Forcing precision {precision} on CPU since float16 may not be supported"
             )
             precision = torch.float32
+        from pyslam.visual_models.legacy_weights import ensure_legacy_weights
+
+        ensure_legacy_weights(kRootFolder + "/thirdparty/ml_depth_pro/checkpoints/depth_pro.pt")  # downloaded on first use
         model, transform = depth_pro.create_model_and_transforms(device=device, precision=precision)
         model = model.to(device).eval()
         super().__init__(

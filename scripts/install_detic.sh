@@ -42,13 +42,7 @@ if [ ! -d "detic" ]; then
     pip install git+https://github.com/openai/CLIP.git
 fi
 
-if [ ! -d "detic/models" ]; then
-    mkdir -p detic/models
-fi
-
-if [ ! -f "detic/models/Detic_LCOCOI21k_CLIP_SwinB_896b32_4x_ft4x_max-size.pth" ]; then
-    cd detic
-    wget https://dl.fbaipublicfiles.com/detic/Detic_LCOCOI21k_CLIP_SwinB_896b32_4x_ft4x_max-size.pth -O models/Detic_LCOCOI21k_CLIP_SwinB_896b32_4x_ft4x_max-size.pth
-fi
+# NOTE: models/Detic_LCOCOI21k_CLIP_SwinB_896b32_4x_ft4x_max-size.pth is downloaded on first use
+# (pyslam/visual_models/legacy_weights.json)
 
 cd $ROOT_DIR

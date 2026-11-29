@@ -117,6 +117,9 @@ class SceneFromViewsMvdust3r(SceneFromViewsBase):
 
         if model_path is None:
             model_path = kRootFolder + "/thirdparty/mvdust3r/checkpoints/MVD.pth"
+        from pyslam.visual_models.legacy_weights import ensure_legacy_weights
+
+        ensure_legacy_weights(model_path)  # downloaded on first use
 
         # Determine model configuration based on model_name
         inf = np.inf

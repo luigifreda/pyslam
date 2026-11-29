@@ -11,8 +11,16 @@
 #   ./scripts/install_visual_model.sh ROMA SALAD
 #   ./scripts/install_visual_model.sh --group vpr
 #   ./scripts/install_visual_model.sh --dry-run
+#   ./scripts/install_visual_model.sh --legacy --list      # thirdparty weights (downloaded on first use)
+#   ./scripts/install_visual_model.sh --legacy MAST3R DETIC
 
 SCRIPT_DIR_=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 ROOT_DIR="$SCRIPT_DIR_/.."
 cd "$ROOT_DIR" || exit 1
-python -m pyslam.visual_models install "$@"
+if [ "$1" = "--legacy" ]; then
+    # weights of the thirdparty integrations (downloaded on first use otherwise), e.g. --legacy --all | --list | NAME ...
+    shift
+    python -m pyslam.visual_models legacy "$@"
+else
+    python -m pyslam.visual_models install "$@"
+fi

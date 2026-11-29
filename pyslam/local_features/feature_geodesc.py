@@ -74,7 +74,9 @@ class GeodescFeature2D(BaseFeature2D):
         self.process_all = True  # process all the patches at once
 
         self.model_base_path = config.cfg.root_folder + "/thirdparty/geodesc/"
-        self.model_path = self.model_base_path + "model/geodesc.pb"
+        from pyslam.visual_models.legacy_weights import ensure_legacy_weights
+
+        self.model_path = ensure_legacy_weights(self.model_base_path + "model/geodesc.pb")  # downloaded on first use
 
         set_tf_logging(do_tf_logging)
 

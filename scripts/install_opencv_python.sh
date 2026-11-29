@@ -12,6 +12,7 @@ ROOT_DIR="$SCRIPT_DIR_/.."
 # ====================================================
 # import the bash utils 
 . "$ROOT_DIR"/bash_utils.sh 
+unset PIP_CONSTRAINT  # this script installs OpenCV, which the pip constraints pin
 
 
 STARTING_DIR=`pwd`  

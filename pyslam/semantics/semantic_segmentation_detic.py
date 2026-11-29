@@ -338,6 +338,17 @@ class SemanticSegmentationDetic(SemanticSegmentationBase):
                     else:
                         # Try to find a matching model file in the models directory
                         models_dir = os.path.join(kDeticPath, "models")
+                        # The model named after the config is downloaded on first use (if registered)
+                        from pyslam.visual_models.legacy_weights import (
+                            artifacts_for_path,
+                            ensure_legacy_weights,
+                        )
+
+                        config_model = os.path.join(
+                            models_dir, os.path.splitext(os.path.basename(config_file))[0] + ".pth"
+                        )
+                        if artifacts_for_path(config_model):
+                            ensure_legacy_weights(config_model)
                         if os.path.exists(models_dir):
                             # Get config filename without extension to match model name
                             config_basename = os.path.splitext(os.path.basename(config_file))[0]

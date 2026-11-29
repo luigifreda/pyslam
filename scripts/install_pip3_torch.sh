@@ -10,6 +10,7 @@ ROOT_DIR="$SCRIPT_DIR_/.."
 # ====================================================
 # import the bash utils 
 . "$ROOT_DIR"/bash_utils.sh 
+unset PIP_CONSTRAINT  # this script installs the core packages the pip constraints pin
 
 cd "$ROOT_DIR" 
 

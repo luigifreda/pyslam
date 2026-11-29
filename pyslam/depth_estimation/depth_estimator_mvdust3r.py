@@ -100,8 +100,9 @@ class DepthEstimatorMvdust3r(DepthEstimator):
             else:
                 raise ValueError("model name not found in weights path")
 
-        if not os.path.exists(weights_path):
-            raise ValueError(f"weights file {weights_path} not found")
+        from pyslam.visual_models.legacy_weights import ensure_legacy_weights
+
+        ensure_legacy_weights(weights_path)  # downloaded on first use; raises if missing and not registered
 
         # Load model and preprocessing transform
         if model_name == "MVD":

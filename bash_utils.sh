@@ -138,6 +138,20 @@ function get_python_exe(){
     fi
 }
 
+# Pip constraints shared by every pip call of the install (see scripts/pip_constraints.py): register the
+# source-built cv2 with pip, write $ROOT_DIR/constraints.txt from the installed core packages (numpy, torch,
+# OpenCV, ...) and export PIP_CONSTRAINT. Call it once the core packages are installed.
+function write_pip_constraints(){
+    local python_exe
+    python_exe=$(get_python_exe)
+    local py_ver
+    py_ver=$("$python_exe" -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')")
+    local src_cv2="$ROOT_DIR/thirdparty/opencv/install/lib/python$py_ver/site-packages/cv2"
+    PIP_CONSTRAINT= "$python_exe" "$ROOT_DIR/scripts/pip_constraints.py" register-opencv "$src_cv2" || return 1
+    PIP_CONSTRAINT= "$python_exe" "$ROOT_DIR/scripts/pip_constraints.py" write "$ROOT_DIR/constraints.txt" || return 1
+    export PIP_CONSTRAINT="$(readlink -f "$ROOT_DIR/constraints.txt")"
+}
+
 # Ensure pip is available for PYTHON_EXE (bootstrap with ensurepip or conda if needed).
 function ensure_pip(){
     local python_exe="${1:-$(get_python_exe)}"
@@ -616,3 +630,9 @@ fi
 
 
 # ====================================================
+
+# Honor the pip constraints written by an earlier install step (see write_pip_constraints).
+# Scripts that install the core packages themselves (torch, OpenCV) unset PIP_CONSTRAINT.
+if [[ -z "${PIP_CONSTRAINT:-}" && -n "${ROOT_DIR:-}" && -f "$ROOT_DIR/constraints.txt" ]]; then
+    export PIP_CONSTRAINT="$(readlink -f "$ROOT_DIR/constraints.txt")"
+fi

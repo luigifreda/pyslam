@@ -80,8 +80,9 @@ class DepthEstimatorCrestereoPytorch(DepthEstimator):
 
     def load_model(self, model_path=kCrestereoModelPath):
         print("DepthEstimatorCrestereoPytorch: Loading model:", os.path.abspath(model_path))
-        if not os.path.exists(model_path):
-            raise FileNotFoundError(f"Model file not found: {model_path}")
+        from pyslam.visual_models.legacy_weights import ensure_legacy_weights
+
+        ensure_legacy_weights(model_path)  # downloaded on first use; raises if missing and not registered
         model = crestereo_pytorch_nets.Model(
             max_disp=self.max_disparity, mixed_precision=False, test_mode=True
         )

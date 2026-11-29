@@ -118,6 +118,9 @@ class DepthEstimatorRaftStereo(DepthEstimator):
         else:
             raise ValueError(f"Unknown model name: {model_name}")
 
+        from pyslam.visual_models.legacy_weights import ensure_legacy_weights
+
+        ensure_legacy_weights(restore_ckpt)  # downloaded on first use
         if os.path.exists(restore_ckpt):
             print(f"Loading model from {restore_ckpt}")
         else:

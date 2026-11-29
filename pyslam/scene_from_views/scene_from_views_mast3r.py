@@ -125,7 +125,9 @@ class SceneFromViewsMast3r(SceneFromViewsBase):
                 + "/thirdparty/mast3r/checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth"
             )
 
-        self.model = AsymmetricMASt3R.from_pretrained(model_path).to(self.device)
+        from pyslam.visual_models.legacy_weights import ensure_legacy_weights
+
+        self.model = AsymmetricMASt3R.from_pretrained(ensure_legacy_weights(model_path)).to(self.device)
         self.inference_size = inference_size
         self.min_conf_thr = min_conf_thr
         self.scenegraph_type = scenegraph_type

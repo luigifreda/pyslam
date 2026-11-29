@@ -86,7 +86,9 @@ class DepthEstimatorDepthAnythingV2(DepthEstimator):
             "vkitti" if dataset_env_type == DatasetEnvironmentType.OUTDOOR else "hypersim"
         )
         model_path = f"{DepthEstimatorDepthAnythingV2.depth_anything_v2_path}/depth_anything_v2_metric_{dataset_name}_{encoder_name}.pth"
-        model.load_state_dict(torch.load(model_path, map_location="cpu"))
+        from pyslam.visual_models.legacy_weights import ensure_legacy_weights
+
+        model.load_state_dict(torch.load(ensure_legacy_weights(model_path), map_location="cpu"))
         model = model.to(device).eval()
         super().__init__(
             model,

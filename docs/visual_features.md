@@ -187,6 +187,18 @@ python -m pyslam.visual_models check --artifacts  # per-artifact cache status (n
 
 Installing a model constructs it once on the CPU with downloads allowed. This fetches the pinned source snapshot and all checkpoints (including indirect ones such as DINOv2) into the standard caches (`$TORCH_HOME/hub`, the Hugging Face cache). Each registered SHA-256 is then verified, and the command fails if one is missing or mismatched. No package is installed and no pin changes. Afterwards the models also run offline (`PYSLAM_OFFLINE=1`).
 
+### Weights of the thirdparty integrations (downloaded on first use)
+
+The installers clone, patch and build the thirdparty integrations (d2net, contextdesc, LF-Net, GeoDesc, DELF, Depth Pro, Depth Anything V2, RAFT-Stereo, CREStereo, MASt3R, MV-DUSt3R, EOV-Seg, Detic) but no longer download their weights (~37 GB in total). A wrapper downloads the weights it needs the first time it is constructed, verifies the SHA-256 of every file against [legacy_weights.json](../pyslam/visual_models/legacy_weights.json) and stores them at the usual `thirdparty/...` paths, so existing installs keep working unchanged. With `PYSLAM_OFFLINE=1` a missing file raises an error instead of downloading.
+
+```bash
+./scripts/install_visual_model.sh --legacy --list           # artifacts, sizes and whether they are present
+./scripts/install_visual_model.sh --legacy MAST3R DETIC     # prefetch selected artifacts
+./scripts/install_visual_model.sh --legacy --all            # prefetch everything (~37 GB)
+./scripts/install_visual_model.sh --legacy --verify         # full SHA-256 check of the present files
+PYSLAM_PREFETCH_MODELS=1 ./install_all.sh                   # prefetch everything at the end of the install
+```
+
 ## Model catalog and inspection tools
 
 `pyslam.visual_models` is a registry of every integration (local features, pair matchers, global descriptors) with its wrapper, dependency group, capabilities (e.g. per-keypoint descriptors), source revision, license notes and checksum-pinned weights. Importing it loads no inference framework.

@@ -111,6 +111,38 @@ def run_install(args, parser):
     return 1 if failed else 0
 
 
+def run_legacy(args, parser):
+    from .legacy_weights import fetch, legacy_artifacts, missing_files, verify
+
+    artifacts = legacy_artifacts()
+    unknown = [name for name in args.names if name.upper() not in artifacts]
+    if unknown:
+        parser.error(f"Unknown legacy artifact(s) {', '.join(unknown)}; see `legacy --list`")
+    names = list(artifacts) if args.all or (not args.names and (args.list or args.verify)) else \
+        [name.upper() for name in args.names]
+    if not names:
+        parser.error("Give artifact names, --all, --list or --verify")
+    if args.list:
+        for name in names:
+            entry = artifacts[name]
+            size = sum(f["size"] for f in entry["files"].values()) / 1e6
+            status = "missing" if missing_files(name) else "present"
+            print(f"{name:42s} {size:9.0f} MB  {status}")
+        return 0
+    if args.verify:
+        report = {name: verify(name) for name in names}
+        print(json.dumps(report, indent=2))
+        return 1 if any(v == "checksum mismatch" for r in report.values() for v in r.values()) else 0
+    failed = False
+    for name in names:
+        try:
+            fetch(name)
+        except Exception as exc:  # report and continue with the other artifacts
+            print(f"{name}: {type(exc).__name__}: {exc}", file=sys.stderr)
+            failed = True
+    return 1 if failed else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -129,6 +161,12 @@ def main():
     install.add_argument("--group", choices=("core", "dense_matchers", "tf_models", "vpr"))
     install.add_argument("--list", action="store_true", help="List self-installing models and exit")
     install.add_argument("--dry-run", action="store_true", help="Show the plan and the cache status only")
+    legacy = sub.add_parser("legacy", help="Weights of legacy integrations (thirdparty/), downloaded on first use: "
+                                           "list them, prefetch them or verify their checksums")
+    legacy.add_argument("names", nargs="*", help="Artifact names (see --list)")
+    legacy.add_argument("--all", action="store_true", help="Prefetch every legacy artifact (~37 GB)")
+    legacy.add_argument("--list", action="store_true", help="List the artifacts and whether they are present")
+    legacy.add_argument("--verify", action="store_true", help="Check the full SHA-256 of the present files")
     prefetch = sub.add_parser("prefetch", help="Explicitly fetch a registered checksum-pinned artifact")
     prefetch.add_argument("name", choices=tuple(registered_weights()))
     prefetch.add_argument("--cache-dir", type=Path)
@@ -139,6 +177,8 @@ def main():
         return 0
     if args.command == "install":
         return run_install(args, parser)
+    if args.command == "legacy":
+        return run_legacy(args, parser)
     if args.command == "prefetch":
         try:
             print(resolve_registered_weights(args.name, cache_dir=args.cache_dir, offline=args.offline,

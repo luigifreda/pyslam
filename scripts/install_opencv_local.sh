@@ -189,8 +189,10 @@ TARGET_FOLDER="$ROOT_DIR/$TARGET_FOLDER"
 print_blue  "Configuring and building $TARGET_FOLDER/opencv ..."
 
 #pip3 install --upgrade pip
+unset PIP_CONSTRAINT  # this script installs OpenCV, which the pip constraints pin
 pip3 uninstall -y opencv-python
 pip3 uninstall -y opencv-contrib-python
+pip3 uninstall -y opencv-python-headless
 
 pip3 install --no-warn-conflicts "numpy>=2,<2.6"  # build cv2 against the numpy 2 C-API used by pyslam (numba requires numpy<2.6)
 

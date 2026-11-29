@@ -21,11 +21,7 @@ cd "$ROOT_DIR"
 PYTHON_ENV=$(python3 -c "import sys; print(sys.prefix)")
 echo "PYTHON_ENV: $PYTHON_ENV"
 
-if [[ -n "$CONDA_PREFIX" && -x "$CONDA_PREFIX/bin/python" ]]; then
-    PYTHON_EXE="$CONDA_PREFIX/bin/python"
-else
-    PYTHON_EXE=$(which python3)
-fi
+PYTHON_EXE=$(get_python_exe)
 
 # Check if conda is installed
 if command -v conda &> /dev/null; then
@@ -76,6 +72,9 @@ fi
 
 # Install torch and related packages
 $SCRIPTS_DIR/install_pip3_torch.sh
+
+# From here on, every pip call keeps numpy, torch and the source-built OpenCV (see scripts/pip_constraints.py)
+write_pip_constraints || print_yellow "WARNING: could not write the pip constraints"
 
 if [[ "$OSTYPE" != "darwin"* ]]; then
 

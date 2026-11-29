@@ -20,7 +20,7 @@ pip install --no-warn-conflicts "setuptools<81"
 # torch and other recent packages need a recent typing_extensions (e.g. typing_extensions.TypeIs)
 pip install --no-warn-conflicts -U "typing_extensions>=4.12"
 
-# pyslam runs on numpy 2 (compiled modules are built against it). Some packages still declare numpy<2 in their
-# metadata (e.g. depth-anything-3, nuscenes-devkit via nerfstudio) and may have downgraded it.
+# pyslam runs on numpy 2 (compiled modules are built against it). The pip constraints (scripts/pip_constraints.py)
+# keep it during the install; this is a safety net for environments installed before them.
 # Upper bound: numba requires numpy<2.6.
 pip install --no-warn-conflicts "numpy>=2,<2.6"

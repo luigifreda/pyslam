@@ -27,6 +27,9 @@ print_blue "Running install_all_conda.sh"
 if [ -f "$ROOT_DIR/.env" ]; then
   rm "$ROOT_DIR/.env"
 fi
+# drop the pip constraints of a previous install: they are regenerated once torch and OpenCV are installed
+rm -f "$ROOT_DIR/constraints.txt"
+unset PIP_CONSTRAINT
 
 set_env_var "$ROOT_DIR/.env" USE_CONDA 1
 
@@ -86,5 +89,11 @@ pip install "wandb>=0.25.1,<0.26" --force-reinstall --no-deps  # --no-deps: do n
 $SCRIPTS_DIR/detectron_check.sh
 # Restore the pins (numpy>=2, setuptools<81, typing_extensions, ...) that may have been overridden by previous steps
 $SCRIPTS_DIR/install_final_pip_pins.sh
+
+# Model weights of the thirdparty integrations are downloaded on first use.
+# Set PYSLAM_PREFETCH_MODELS=1 to download all of them now (~37 GB), e.g. for offline machines.
+if [ "${PYSLAM_PREFETCH_MODELS:-0}" = "1" ]; then
+    python -m pyslam.visual_models legacy --all || print_yellow "Some model weights could not be prefetched"
+fi
 
 cd "$STARTING_DIR"

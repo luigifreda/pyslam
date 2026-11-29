@@ -261,7 +261,9 @@ class LfNetFeature2D(BaseFeature2D):
         self.lock = RLock()
 
         self.model_base_path = kLfNetBasePath
-        self.model_path = kLfNetModelPath
+        from pyslam.visual_models.legacy_weights import ensure_legacy_weights
+
+        self.model_path = ensure_legacy_weights(kLfNetModelPath)  # downloaded on first use
 
         self.lfnet_config = build_lfnet_config()
         print_options(self.lfnet_config, "LFNET CONFIG")

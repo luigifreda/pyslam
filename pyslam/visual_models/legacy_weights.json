@@ -1,0 +1,315 @@
+{
+  "CONTEXTDESC_LOC": {
+    "archive": true,
+    "files": {
+      "thirdparty/contextdesc/pretrained/contextdesc++/aug.pb": {
+        "sha256": "d144eb0eb7aea127a0179c3846dc4ab24bc8af6ec20b09a0c0ae4af2b4e34baa",
+        "size": 12847621
+      },
+      "thirdparty/contextdesc/pretrained/contextdesc++/loc.pb": {
+        "sha256": "8d4bac3f109c432d6b638a4cdaa8ea839fadc023d9f1e957380787f2cbf5fa18",
+        "size": 9566285
+      },
+      "thirdparty/contextdesc/pretrained/contextdesc++/model.ckpt-400000.data-00000-of-00001": {
+        "sha256": "2395e1651321d2bcbe17cd0f2652e9b28ff236be8946ab1fa578d607181f1723",
+        "size": 44715556
+      },
+      "thirdparty/contextdesc/pretrained/contextdesc++/model.ckpt-400000.index": {
+        "sha256": "bc770767b66c9cbb7a35f58934abb4809669d5f8e50a203865a66ec7ec855049",
+        "size": 4446
+      }
+    },
+    "note": "mirror of contextdesc_pp.tar (altizure links are broken)",
+    "url": "gdrive:1TQIjijkyd3fNvEivPPpnxHKaSqFxu5TE"
+  },
+  "CONTEXTDESC_REG": {
+    "archive": true,
+    "files": {
+      "thirdparty/contextdesc/pretrained/retrieval_model/model.ckpt-550000.data-00000-of-00001": {
+        "sha256": "2faa95291d818cd028af93bc1f48f4001d7819b4879bf232c592b43f3cf8d581",
+        "size": 745452860
+      },
+      "thirdparty/contextdesc/pretrained/retrieval_model/model.ckpt-550000.index": {
+        "sha256": "88e2ec5808db35f9ca9612347d74f8ffd28531d7f0ad1412a47ff8928757f514",
+        "size": 16619
+      },
+      "thirdparty/contextdesc/pretrained/retrieval_model/reg.pb": {
+        "sha256": "798da418cb84aefcf28a834bd8a0d0c64204fe47d6ecd7853633f86d99090b97",
+        "size": 93958152
+      }
+    },
+    "note": "mirror of retrieval_model.tar (altizure links are broken)",
+    "url": "gdrive:1_J_aDSdKcUUk0ZXhn9bTqV6zuyzUixLD"
+  },
+  "CRESTEREO_MEGENGINE": {
+    "archive": false,
+    "files": {
+      "thirdparty/crestereo/models/crestereo_eth3d.mge": {
+        "sha256": "6a11b16a121d36077231ee65a793c7e60ba91d8fe7fe9475688fb5145c44596e",
+        "size": 21738986
+      }
+    },
+    "url": "gdrive:1DITumQP1c-P4NF1puXgRvuylZkOIStQ1"
+  },
+  "CRESTEREO_PYTORCH": {
+    "archive": false,
+    "files": {
+      "thirdparty/crestereo_pytorch/models/crestereo_eth3d.pth": {
+        "sha256": "2271ab615015a73edd4759b0f7b25a4d82ffb654270b92d3811237da3d63aa6d",
+        "size": 21763979
+      }
+    },
+    "url": "gdrive:1pNVdaSvkgCK9NuU1i66nZVNg87VsGxox"
+  },
+  "D2NET": {
+    "archive": true,
+    "files": {
+      "thirdparty/d2net/models/d2_ots.pth": {
+        "sha256": "ca0bb23552d8b5cb0e86ac9877a7ae382899445d805a6dfc2e800302a3360f4d",
+        "size": 30545768
+      },
+      "thirdparty/d2net/models/d2_tf.pth": {
+        "sha256": "c2d32c3bc53b6588d40bc5325d536a159e529b7492198a2cfa4b11913c615c80",
+        "size": 30545768
+      },
+      "thirdparty/d2net/models/d2_tf_no_phototourism.pth": {
+        "sha256": "8d0b69d8a58715e1077af54c8021e7b5918bbc27b42dbf30e9df9236307e6774",
+        "size": 30545747
+      }
+    },
+    "note": "mirror of the d2net release (dsmn.ml links are broken)",
+    "url": "gdrive:12Uk95TjBT7VZSEitvm3B3XNK37Q_uU8T"
+  },
+  "DELF": {
+    "archive": true,
+    "files": {
+      "thirdparty/tensorflow_models/research/delf/delf/python/examples/parameters/delf_gld_20190411/model/saved_model.pb": {
+        "sha256": "fb7d34a9cdad03ab8ff43a500aabf342044bf1de2957ad30a894ff6d435c4882",
+        "size": 1144759
+      },
+      "thirdparty/tensorflow_models/research/delf/delf/python/examples/parameters/delf_gld_20190411/model/variables/variables.data-00000-of-00001": {
+        "sha256": "70aa807d3e26a936a9f5917df9984643c5146d71741043322b0e1854a3c19ee6",
+        "size": 36402948
+      },
+      "thirdparty/tensorflow_models/research/delf/delf/python/examples/parameters/delf_gld_20190411/model/variables/variables.index": {
+        "sha256": "369d97ae50b1b7ce09962ac72dc1d0d7b80f924add742755120e570c17e1d467",
+        "size": 3776
+      },
+      "thirdparty/tensorflow_models/research/delf/delf/python/examples/parameters/delf_gld_20190411/pca/cov.datum": {
+        "sha256": "a6e436924ba0fdaf88c6ccc62b4b5442d9dcfa766b5dba4031212c52e49c49f3",
+        "size": 4194322
+      },
+      "thirdparty/tensorflow_models/research/delf/delf/python/examples/parameters/delf_gld_20190411/pca/mean.datum": {
+        "sha256": "1324d0e887e74ce7fba6766a518920fe260bcc09a8732a82fda6da0e594e0d83",
+        "size": 4109
+      },
+      "thirdparty/tensorflow_models/research/delf/delf/python/examples/parameters/delf_gld_20190411/pca/pca_proj_mat.datum": {
+        "sha256": "c08210c14a928bfbe8e4f2dce744d4be2ad05eb8bce3509352fa8aaaf22c764f",
+        "size": 4194322
+      },
+      "thirdparty/tensorflow_models/research/delf/delf/python/examples/parameters/delf_gld_20190411/pca/pca_variances.datum": {
+        "sha256": "481744e420baeadd631bd1241f748ac500e21ba33683c2f4ef549f3c73bfe5d9",
+        "size": 4109
+      }
+    },
+    "url": "https://storage.googleapis.com/delf/delf_gld_20190411.tar.gz"
+  },
+  "DEPTH_ANYTHING_V2_METRIC_HYPERSIM_VITB": {
+    "archive": false,
+    "files": {
+      "thirdparty/depth_anything_v2/metric_depth/checkpoints/depth_anything_v2_metric_hypersim_vitb.pth": {
+        "sha256": "9dc9e274c5eff55c6daf27b660c0ced0eca4e8593a6da90cdcb04d2b4d3f3fa2",
+        "size": 389965138
+      }
+    },
+    "url": "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Hypersim-Base/resolve/main/depth_anything_v2_metric_hypersim_vitb.pth"
+  },
+  "DEPTH_ANYTHING_V2_METRIC_HYPERSIM_VITL": {
+    "archive": false,
+    "files": {
+      "thirdparty/depth_anything_v2/metric_depth/checkpoints/depth_anything_v2_metric_hypersim_vitl.pth": {
+        "sha256": "6f82ff2bc543ac02ddff4aa31fa363676a8305dd3ccf04e80e2af115a044cb6d",
+        "size": 1341401882
+      }
+    },
+    "url": "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Hypersim-Large/resolve/main/depth_anything_v2_metric_hypersim_vitl.pth"
+  },
+  "DEPTH_ANYTHING_V2_METRIC_HYPERSIM_VITS": {
+    "archive": false,
+    "files": {
+      "thirdparty/depth_anything_v2/metric_depth/checkpoints/depth_anything_v2_metric_hypersim_vits.pth": {
+        "sha256": "b782898d8a3e8be1f639de33837ed85e9b4b73e40f8f5e5cd99067588d722545",
+        "size": 99222290
+      }
+    },
+    "url": "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Hypersim-Small/resolve/main/depth_anything_v2_metric_hypersim_vits.pth"
+  },
+  "DEPTH_ANYTHING_V2_METRIC_VKITTI_VITB": {
+    "archive": false,
+    "files": {
+      "thirdparty/depth_anything_v2/metric_depth/checkpoints/depth_anything_v2_metric_vkitti_vitb.pth": {
+        "sha256": "4dad67a7cc10b462bca48e6b8569c762b8eb3c1adada170a3851a6d3ba37bb3e",
+        "size": 389964656
+      }
+    },
+    "url": "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-VKITTI-Base/resolve/main/depth_anything_v2_metric_vkitti_vitb.pth"
+  },
+  "DEPTH_ANYTHING_V2_METRIC_VKITTI_VITL": {
+    "archive": false,
+    "files": {
+      "thirdparty/depth_anything_v2/metric_depth/checkpoints/depth_anything_v2_metric_vkitti_vitl.pth": {
+        "sha256": "239b1054a369e66da2576e9a118d6d7c12d90dc8ebe609579a9a09cd8e05fe38",
+        "size": 1341401064
+      }
+    },
+    "url": "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-VKITTI-Large/resolve/main/depth_anything_v2_metric_vkitti_vitl.pth"
+  },
+  "DEPTH_ANYTHING_V2_METRIC_VKITTI_VITS": {
+    "archive": false,
+    "files": {
+      "thirdparty/depth_anything_v2/metric_depth/checkpoints/depth_anything_v2_metric_vkitti_vits.pth": {
+        "sha256": "9203e538d35255c90dda4b7fedb47ff33fe725497bcca3b1e53b3a65ee63f0cb",
+        "size": 99221808
+      }
+    },
+    "url": "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-VKITTI-Small/resolve/main/depth_anything_v2_metric_vkitti_vits.pth"
+  },
+  "DEPTH_PRO": {
+    "archive": false,
+    "files": {
+      "thirdparty/ml_depth_pro/checkpoints/depth_pro.pt": {
+        "sha256": "3eb35ca68168ad3d14cb150f8947a4edf85589941661fdb2686259c80685c0ce",
+        "size": 1904446787
+      }
+    },
+    "url": "https://ml-site.cdn-apple.com/models/depth-pro/depth_pro.pt"
+  },
+  "DETIC": {
+    "archive": false,
+    "files": {
+      "thirdparty/detic/models/Detic_LCOCOI21k_CLIP_SwinB_896b32_4x_ft4x_max-size.pth": {
+        "sha256": "5841d0cd573b1aaa19fae98be3dc2e32e77bad55c66d548fa18ca3b317426b40",
+        "size": 702411632
+      }
+    },
+    "url": "https://dl.fbaipublicfiles.com/detic/Detic_LCOCOI21k_CLIP_SwinB_896b32_4x_ft4x_max-size.pth"
+  },
+  "EOV_SEG": {
+    "archive": false,
+    "files": {
+      "thirdparty/eov_segmentation/checkpoints/convnext-l.pth": {
+        "sha256": "8acf43e899841603869fff7d3b86cc859908bd562bf557033fb98af8d1b6febb",
+        "size": 2267750855
+      }
+    },
+    "url": "gdrive:1dVfHpzmCOlV6hLfUpd3nHXz62wdB7RY2"
+  },
+  "GEODESC": {
+    "archive": false,
+    "files": {
+      "thirdparty/geodesc/model/geodesc.pb": {
+        "sha256": "a1cc16a11771cc949233fb1685e73526d8aa7627d08aefd886f2bfd535c539c9",
+        "size": 5343979
+      }
+    },
+    "url": "https://raw.githubusercontent.com/lzx551402/geodesc/master/model/geodesc.pb"
+  },
+  "LFNET": {
+    "archive": true,
+    "files": {
+      "thirdparty/lfnet/pretrained/lfnet-norotaug/checkpoint": {
+        "sha256": "4ab8f2ae3675ec3de56954bcfbdfdcf6a30da123190c3f287a77b30601aa1d45",
+        "size": 345
+      },
+      "thirdparty/lfnet/pretrained/lfnet-norotaug/config.pkl": {
+        "sha256": "15275cd79e838d5fabd30c98ea10855453d67d3a5625ece7a0adede6cf4d2a91",
+        "size": 2802
+      },
+      "thirdparty/lfnet/pretrained/lfnet-norotaug/models-latest-56000.data-00000-of-00001": {
+        "sha256": "a13d22f607bae1be97455283edbed1d9c10ec49449398dd6eb230fe334d81310",
+        "size": 31689956
+      },
+      "thirdparty/lfnet/pretrained/lfnet-norotaug/models-latest-56000.index": {
+        "sha256": "a2f6ade12f331bb18c29718dd5ba9de048ed035f3dcdb8fa095109667ad07b0c",
+        "size": 6394
+      }
+    },
+    "url": "https://cs.ubc.ca/research/kmyi_data/files/2018/lf-net/lfnet-norotaug.tar.gz"
+  },
+  "MAST3R": {
+    "archive": false,
+    "files": {
+      "thirdparty/mast3r/checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth": {
+        "sha256": "e28f91b488554653e2b46ddae9c78c1143e0bcb2e27d3e26cdb0b717f1568eb2",
+        "size": 2754910614
+      }
+    },
+    "url": "https://download.europe.naverlabs.com/ComputerVision/MASt3R/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth"
+  },
+  "MVDUST3R_DUST3R_224_LINEAR": {
+    "archive": false,
+    "files": {
+      "thirdparty/mvdust3r/checkpoints/DUSt3R_ViTLarge_BaseDecoder_224_linear.pth": {
+        "sha256": "b568afecd51e1e7642f897e91090b43007fb324cb15d8f9395d191a9326a4725",
+        "size": 2129644975
+      }
+    },
+    "url": "https://huggingface.co/Zhenggang/MV-DUSt3R/resolve/main/checkpoints/DUSt3R_ViTLarge_BaseDecoder_224_linear.pth"
+  },
+  "MVDUST3R_MVD": {
+    "archive": false,
+    "files": {
+      "thirdparty/mvdust3r/checkpoints/MVD.pth": {
+        "sha256": "eecf9d044287f9012942df06dfa01c2fab2c6624f5fb9adc4c069f2e8d632f6b",
+        "size": 6577062741
+      }
+    },
+    "url": "https://huggingface.co/Zhenggang/MV-DUSt3R/resolve/main/checkpoints/MVD.pth"
+  },
+  "MVDUST3R_MVDP_S1": {
+    "archive": false,
+    "files": {
+      "thirdparty/mvdust3r/checkpoints/MVDp_s1.pth": {
+        "sha256": "474e814eb9b0685f058691f571db84ab1c70bc03d94691bcb2f828a03bb52b01",
+        "size": 7938710157
+      }
+    },
+    "url": "https://huggingface.co/Zhenggang/MV-DUSt3R/resolve/main/checkpoints/MVDp_s1.pth"
+  },
+  "MVDUST3R_MVDP_S2": {
+    "archive": false,
+    "files": {
+      "thirdparty/mvdust3r/checkpoints/MVDp_s2.pth": {
+        "sha256": "418118dc4c01d18c7420dff6e911b4a4b874dbd244b99f1f5cbd0005f96de97b",
+        "size": 7938711245
+      }
+    },
+    "url": "https://huggingface.co/Zhenggang/MV-DUSt3R/resolve/main/checkpoints/MVDp_s2.pth"
+  },
+  "RAFT_STEREO": {
+    "archive": true,
+    "files": {
+      "thirdparty/raft_stereo/models/iraftstereo_rvc.pth": {
+        "sha256": "7962ad5946287bebeb4630dafbd862babcd6d90ac5ebfa53bfe375bf285e26e2",
+        "size": 44498183
+      },
+      "thirdparty/raft_stereo/models/raftstereo-eth3d.pth": {
+        "sha256": "9ea862904b5bf097a5265ca0469d06a7c3ad33c27e94cb45935109562e0a80ec",
+        "size": 44617748
+      },
+      "thirdparty/raft_stereo/models/raftstereo-middlebury.pth": {
+        "sha256": "d22e84c0e431bf31d7cc66902c40601859eb40b35ef7f4399ea81276c2915819",
+        "size": 44617876
+      },
+      "thirdparty/raft_stereo/models/raftstereo-realtime.pth": {
+        "sha256": "bf296740354438cdb318e3873117d2c742de1f95881e42047c7d608368930489",
+        "size": 39603288
+      },
+      "thirdparty/raft_stereo/models/raftstereo-sceneflow.pth": {
+        "sha256": "ba75bdcb379b4c3942d1e714565d0e66e6b2450a3da8129f54073302d67e0a6d",
+        "size": 44617876
+      }
+    },
+    "url": "https://www.dropbox.com/scl/fi/5khx1bhz84dapi8vtwapg/models.zip?rlkey=ggddrn1du1iiq6mgc2dsdpmwi&dl=1"
+  }
+}
