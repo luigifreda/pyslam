@@ -24,14 +24,10 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstddef>
 #include <stdexcept>
 
 namespace pyslam {
 namespace {
-
-// FAST circle radius (3) plus one pixel for the non-max suppression neighbourhood.
-constexpr int kCellPad = 4;
 
 struct GridShape {
     int cols = 1;
@@ -67,66 +63,6 @@ bool corner_allowed(const cv::Mat &gray, const cv::Mat &allowed, int border, flo
     return pixel_allowed(allowed, x, y);
 }
 
-bool stronger(const cv::KeyPoint &a, const cv::KeyPoint &b) { return a.response > b.response; }
-
-// Water-filling of the corner budget over cells. Each cell list is sorted strongest
-// first. Find the largest per-cell level q with sum_i min(q, n_i) <= budget and take
-// min(q, n_i) corners from every cell, so a cell with little texture keeps all its
-// corners and its unused share goes to the cells that have more. The r < budget
-// slots left over go to the strongest (q+1)-th corners, one per cell. The result has
-// exactly min(budget, total candidates) corners.
-std::vector<cv::KeyPoint> fill_budget(const std::vector<std::vector<cv::KeyPoint>> &candidates, int budget) {
-    size_t total = 0;
-    size_t largest = 0;
-    for (const std::vector<cv::KeyPoint> &cell : candidates) {
-        total += cell.size();
-        largest = std::max(largest, cell.size());
-    }
-    const size_t cap = static_cast<size_t>(budget);
-    const auto taken_at = [&](size_t level) {
-        size_t taken = 0;
-        for (const std::vector<cv::KeyPoint> &cell : candidates) {
-            taken += std::min(level, cell.size());
-        }
-        return taken;
-    };
-    // Every candidate fits: level = largest takes them all.
-    size_t level = largest;
-    if (total > cap) {
-        // taken_at is nondecreasing; binary-search the largest level within budget.
-        size_t lo = 0;
-        size_t hi = largest;
-        while (lo < hi) {
-            const size_t mid = lo + (hi - lo + 1) / 2;
-            if (taken_at(mid) <= cap) {
-                lo = mid;
-            } else {
-                hi = mid - 1;
-            }
-        }
-        level = lo;
-    }
-
-    std::vector<cv::KeyPoint> selected;
-    selected.reserve(std::min(total, cap));
-    std::vector<cv::KeyPoint> next;
-    for (const std::vector<cv::KeyPoint> &cell : candidates) {
-        const size_t take = std::min(level, cell.size());
-        selected.insert(selected.end(), cell.begin(), cell.begin() + static_cast<std::ptrdiff_t>(take));
-        if (cell.size() > level) {
-            next.push_back(cell[level]);
-        }
-    }
-    // Fewer than next.size() slots remain, since level + 1 would exceed the budget.
-    const size_t remaining = std::min(cap - selected.size(), next.size());
-    if (remaining > 0) {
-        std::nth_element(next.begin(), next.begin() + static_cast<std::ptrdiff_t>(remaining - 1), next.end(),
-                         stronger);
-        selected.insert(selected.end(), next.begin(), next.begin() + static_cast<std::ptrdiff_t>(remaining));
-    }
-    return selected;
-}
-
 } // namespace
 
 std::vector<Vec2d> detect_grid_fast(const cv::Mat &gray, const CornerGridRequest &request,
@@ -152,9 +88,13 @@ std::vector<Vec2d> detect_grid_fast(const cv::Mat &gray, const CornerGridRequest
             }
         }
     }
-    // Valid candidates of each searched cell, strongest first.
-    std::vector<std::vector<cv::KeyPoint>> candidates;
-    candidates.reserve(cells.size());
+    // Spread the budget over the cells actually searched. The rounded-up quota
+    // can overshoot num_features; the strongest-first cap below removes the excess.
+    const int num_cells = std::max<int>(1, static_cast<int>(cells.size()));
+    const int quota = std::max(1, (request.num_features + num_cells - 1) / num_cells);
+
+    std::vector<cv::KeyPoint> selected;
+    selected.reserve(static_cast<size_t>(quota * cells.size()));
     for (const std::pair<int, int> &cell : cells) {
         const int col = cell.first;
         const int row = cell.second;
@@ -165,41 +105,38 @@ std::vector<Vec2d> detect_grid_fast(const cv::Mat &gray, const CornerGridRequest
         const int x1 = (col + 1) * gray.cols / grid.cols;
         const int y0 = row * gray.rows / grid.rows;
         const int y1 = (row + 1) * gray.rows / grid.rows;
-        // FAST skips pixels within 3 px of its input edge (radius-3 circle), and
-        // non-max suppression compares each pixel with its 8 neighbours. Detecting on
-        // the cell padded by 4 px, clipped to the image, and keeping only corners whose
-        // pixel lies inside the cell gives the same corners as FAST on the whole image:
-        // no blind band along inner cell edges, and no corner reported by two cells.
-        const int px0 = std::max(0, x0 - kCellPad);
-        const int px1 = std::min(gray.cols, x1 + kCellPad);
-        const int py0 = std::max(0, y0 - kCellPad);
-        const int py1 = std::min(gray.rows, y1 + kCellPad);
-        if (x1 <= x0 || y1 <= y0 || px1 - px0 < 7 || py1 - py0 < 7) {
+        // FAST reads a radius-3 circle, so a smaller cell cannot host a corner.
+        if (x1 - x0 < 7 || y1 - y0 < 7) {
             continue;
         }
         std::vector<cv::KeyPoint> found;
-        cv::FAST(gray(cv::Rect(px0, py0, px1 - px0, py1 - py0)), found, request.fast_threshold,
+        cv::FAST(gray(cv::Rect(x0, y0, x1 - x0, y1 - y0)), found, request.fast_threshold,
                  request.nonmax_suppression);
-        std::sort(found.begin(), found.end(), stronger);
-        std::vector<cv::KeyPoint> &kept = candidates.emplace_back();
+        std::sort(found.begin(), found.end(),
+                  [](const cv::KeyPoint &a, const cv::KeyPoint &b) { return a.response > b.response; });
+        int kept = 0;
         for (const cv::KeyPoint &keypoint : found) {
-            // FAST keypoints sit on integer pixels, so the cast is exact.
-            const int x = static_cast<int>(keypoint.pt.x) + px0;
-            const int y = static_cast<int>(keypoint.pt.y) + py0;
-            if (x < x0 || x >= x1 || y < y0 || y >= y1) {
-                continue;
+            if (kept >= quota) {
+                break;
             }
-            if (!corner_allowed(gray, allowed, border, static_cast<float>(x), static_cast<float>(y))) {
+            if (!corner_allowed(gray, allowed, border, keypoint.pt.x + static_cast<float>(x0),
+                                keypoint.pt.y + static_cast<float>(y0))) {
                 continue;
             }
             cv::KeyPoint placed = keypoint;
-            placed.pt.x = static_cast<float>(x);
-            placed.pt.y = static_cast<float>(y);
-            kept.push_back(placed);
+            placed.pt.x += static_cast<float>(x0);
+            placed.pt.y += static_cast<float>(y0);
+            selected.push_back(placed);
+            ++kept;
         }
     }
 
-    const std::vector<cv::KeyPoint> selected = fill_budget(candidates, request.num_features);
+    // num_features is a hard maximum: keep the strongest corners across all cells.
+    if (selected.size() > static_cast<size_t>(request.num_features)) {
+        std::nth_element(selected.begin(), selected.begin() + request.num_features, selected.end(),
+                         [](const cv::KeyPoint &a, const cv::KeyPoint &b) { return a.response > b.response; });
+        selected.resize(static_cast<size_t>(request.num_features));
+    }
 
     std::vector<cv::Point2f> points;
     points.reserve(selected.size());

@@ -23,12 +23,10 @@
 #include <cmath>
 #include <iostream>
 #include <limits>
-#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-#include <opencv2/features2d.hpp>
 #include <opencv2/imgproc.hpp>
 
 #include "camera/camera.h"
@@ -387,62 +385,6 @@ void test_grid_fast_spreads_corners() {
         require(int(detect_grid_fast(busy, capped).size()) <= budget,
                 "grid FAST exceeded num_features for explicit cells");
     }
-    // Budget redistribution: on a 2x2 grid, one cell holds a lone square (few corners),
-    // one holds noise (many corners) and two are blank. The square keeps all its
-    // corners and the noise cell takes the share the weak cells could not use, so the
-    // budget is still met instead of stopping at a fixed quota per cell.
-    {
-        cv::Mat sparse(120, 160, CV_8U, cv::Scalar(0));
-        sparse(cv::Rect(30, 25, 8, 8)).setTo(255);
-        busy(cv::Rect(90, 70, 60, 40)).copyTo(sparse(cv::Rect(90, 70, 60, 40)));
-        CornerGridRequest uneven;
-        uneven.grid_cols = 2;
-        uneven.grid_rows = 2;
-        // Axis-aligned square corners have tied FAST scores that suppress each other.
-        uneven.nonmax_suppression = false;
-        uneven.refine_subpixel = false;
-        uneven.num_features = 1000000;
-        uneven.cells = {{0, 0}};
-        const size_t square_corners = detect_grid_fast(sparse, uneven).size();
-        // Fewer than half the budget, so the square cell is the weak one.
-        require(square_corners > 0 && square_corners < 30, "unexpected corner count for the lone square");
-        uneven.cells.clear();
-        uneven.num_features = 60;
-        const std::vector<Vec2d> filled = detect_grid_fast(sparse, uneven);
-        require(filled.size() == 60, "grid FAST did not give unused cell budget to other cells");
-        size_t in_square = 0;
-        for (const Vec2d &corner : filled) {
-            const bool left = corner.x() < 80.0;
-            const bool top = corner.y() < 60.0;
-            require(left == top, "grid FAST found a corner in a blank cell");
-            in_square += left ? 1 : 0;
-        }
-        require(in_square == square_corners, "grid FAST dropped corners of a weak cell");
-    }
-    // Cells must not leave blind bands along their inner edges nor report a corner
-    // twice: with an unlimited quota the grid returns exactly whole-image FAST.
-    for (bool nms : {true, false}) {
-        CornerGridRequest unlimited;
-        unlimited.num_features = 1000000;
-        unlimited.grid_cols = 5;
-        unlimited.grid_rows = 4;
-        unlimited.nonmax_suppression = nms;
-        unlimited.refine_subpixel = false;
-        std::vector<cv::KeyPoint> reference;
-        cv::FAST(busy, reference, unlimited.fast_threshold, nms);
-        std::set<std::pair<int, int>> expected;
-        for (const cv::KeyPoint &keypoint : reference) {
-            expected.emplace(int(keypoint.pt.x), int(keypoint.pt.y));
-        }
-        const std::vector<Vec2d> gridded = detect_grid_fast(busy, unlimited);
-        std::set<std::pair<int, int>> got;
-        for (const Vec2d &corner : gridded) {
-            got.emplace(int(corner.x()), int(corner.y()));
-        }
-        require(gridded.size() == got.size(), "grid FAST reported a corner from two cells");
-        require(got == expected, "grid FAST corners differ from whole-image FAST");
-    }
-
     capped.cells.clear();
     capped.num_features = 200;
     cv::Mat half(busy.size(), CV_8U, cv::Scalar(255));

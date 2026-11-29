@@ -126,6 +126,10 @@ markers = [
 testpaths = ["tests"]
 norecursedirs = ["examples", "thirdparty", "cpp", "build", ".git"]
 addopts = [
+  # torchtyping (pulled in by f3rm) registers a pytest plugin that fails to import
+  # with torch>=2.x ("Cannot subclass _TensorBase directly"); its fixed 0.1.5 pins
+  # typeguard<3, which conflicts with tyro (nerfstudio). Block the plugin here.
+  "-p", "no:torchtyping",
   "--ignore=tests/modules/test_volumetric.py",
   "--ignore=tests/modules/test_sim3solver.py",
   "--ignore=tests/modules/test_pnpsolver.py",

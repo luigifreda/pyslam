@@ -29,10 +29,8 @@
 namespace pyslam {
 
 // Uniform FAST extraction. The image is split into a regular cell grid and each
-// cell contributes its strongest corners. The `num_features` budget is water-filled
-// over the cells: every cell gets the same per-cell level, a cell with fewer corners
-// than that keeps them all, and its unused share goes to the cells with more.
-// Exactly min(num_features, corners found) corners are returned.
+// cell contributes its strongest corners, up to a shared per-cell quota. At most
+// `num_features` corners are returned (the strongest ones across all cells).
 // `cells` empty means every cell. A non-empty list restricts extraction to those
 // (column, row) cells and is not resized to fit `num_features`.
 // `allowed` uses the same convention as goodFeaturesToTrack: empty allows the
