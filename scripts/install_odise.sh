@@ -28,8 +28,18 @@ if [ ! -d "odise" ]; then
     cd odise
     git apply ../odise.patch
     cd ..
+fi
 
-    pip install --no-build-isolation ./odise/
+if [ -d "odise" ] && ! python3 -c "import odise, mask2former, ldm" 2>/dev/null; then
+    # Install ODISE, Mask2Former and stable-diffusion-sdkit (which provides `ldm`) with --no-deps:
+    # stable-diffusion-sdkit pins exact old versions (opencv-python==4.6.0.66, transformers==4.33.2,
+    # omegaconf==2.1.1, einops==0.3.0, kornia==0.6, ...) that would downgrade shared packages and
+    # overwrite the source-built cv2. ODISE runs fine with the versions already in the env
+    # (see compatibility_patches.py). Remaining ODISE/Mask2Former deps are listed here without upper bounds,
+    # so pip only adds what is missing (panopticapi and open-clip-torch come from install_eov_seg.sh).
+    pip install "diffdist==0.1" "test-tube>=0.7.5" "boto3>=1.21.25" "hydra-core>=1.1.1" "nltk>=3.6.2" lvis
+    pip install --no-deps "stable-diffusion-sdkit==2.1.5"
+    pip install --no-build-isolation --no-deps ./odise/third_party/Mask2Former ./odise/
 fi
 
 # xformers is optional for ODISE (README: "Optional ... for efficient transformer").

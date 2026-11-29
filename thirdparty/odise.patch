@@ -1830,7 +1830,7 @@ index 2f80a1b..a9af6f1 100644
  #ifdef WITH_CUDA
          return ms_deform_attn_cuda_backward(
 diff --git a/third_party/Mask2Former/setup.py b/third_party/Mask2Former/setup.py
-index 399dfbb..62edd1c 100644
+index 399dfbb..80bb50a 100644
 --- a/third_party/Mask2Former/setup.py
 +++ b/third_party/Mask2Former/setup.py
 @@ -5,15 +5,34 @@ import glob
@@ -1873,20 +1873,21 @@ index 399dfbb..62edd1c 100644
      init_py = open(init_py_path, "r").readlines()
      version_line = [l.strip() for l in init_py if l.startswith("__version__")][0]
      version = version_line.split("=")[-1].strip().strip("'\"")
-@@ -21,14 +40,39 @@ def get_version():
+@@ -21,14 +40,40 @@ def get_version():
      return version
  
  
 +def get_detectron2_requirement():
-+    """Check if detectron2 is already installed, if so use version specifier instead of URL."""
++    """Return the detectron2 requirement, or none if detectron2 is already importable.
++    pyslam builds detectron2 in place and exposes it through a .pth file, so pip has no
++    metadata for it: declaring "detectron2>=0.6" would make pip look for it on PyPI and fail."""
 +    try:
-+        import detectron2
++        import detectron2  # noqa: F401
 +
-+        # detectron2 is already installed, use version specifier
-+        return "detectron2>=0.6"
++        return []
 +    except ImportError:
 +        # detectron2 not installed, use GitHub URL
-+        return "detectron2 @ https://github.com/facebookresearch/detectron2/archive/v0.6.zip"
++        return ["detectron2 @ https://github.com/facebookresearch/detectron2/archive/v0.6.zip"]
 +
 +
  # Copied from Detectron2
@@ -1915,7 +1916,7 @@ index 399dfbb..62edd1c 100644
  
      main_file = glob.glob(os.path.join(extensions_dir, "*.cpp"))
      source_cpu = glob.glob(os.path.join(extensions_dir, "cpu", "*.cpp"))
-@@ -40,7 +84,9 @@ def get_extensions():
+@@ -40,7 +85,9 @@ def get_extensions():
      define_macros = []
  
      # Force cuda since torch ask for a device, not if cuda is in fact available.
@@ -1926,7 +1927,7 @@ index 399dfbb..62edd1c 100644
          extension = CUDAExtension
          sources += source_cuda
          define_macros += [("WITH_CUDA", None)]
-@@ -77,22 +123,27 @@ def get_extensions():
+@@ -77,22 +124,27 @@ def get_extensions():
  setup(
      name="mask2former",
      version=get_version(),
@@ -1938,7 +1939,7 @@ index 399dfbb..62edd1c 100644
      python_requires=">=3.6",
      install_requires=[
 -        "detectron2 @ https://github.com/facebookresearch/detectron2/archive/v0.6.zip",
-+        get_detectron2_requirement(),
++        *get_detectron2_requirement(),
          "scipy>=1.7.3",
          "boto3>=1.21.25",
 +        # Changed from >=1.3.2 to allow versions compatible with omegaconf 2.1.1

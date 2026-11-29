@@ -161,7 +161,7 @@ else
 
     install_package libomp-dev
     install_package libtbb-dev
-    install_package embree3    # for open3d compilation
+    install_package libembree-dev    # for open3d compilation (Ubuntu package name; "embree3" does not exist)
     
     # detect CUDA VERSION
     . "$ROOT_DIR"/cuda_config.sh

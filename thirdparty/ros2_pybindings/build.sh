@@ -67,6 +67,26 @@ fi
 
 if [ -n "$ROS2_INSTALL_PATH" ]; then
 
+    # Partial ROS 2 installs (e.g. leftovers of a distro for an older Ubuntu after a dist-upgrade)
+    # may lack packages we need: skip with a clear message instead of failing inside CMake.
+    MISSING_ROS2_PKGS=""
+    for pkg in rclcpp sensor_msgs rosbag2_cpp rosbag2_storage message_filters cv_bridge; do
+        if [ ! -d "$ROS2_INSTALL_PATH/share/$pkg" ]; then
+            MISSING_ROS2_PKGS="$MISSING_ROS2_PKGS $pkg"
+        fi
+    done
+    if [ -n "$MISSING_ROS2_PKGS" ]; then
+        echo "⚠️ Skipping ros2_pybindings: missing ROS 2 packages in $ROS2_INSTALL_PATH:$MISSING_ROS2_PKGS"
+        echo "   Install them (e.g. sudo apt install ros-<distro>-cv-bridge) and rerun this script."
+        exit 0
+    fi
+
+    # ament's CMake helpers run with the active python and import pkg_resources (removed in setuptools>=81)
+    if ! python3 -c "import pkg_resources" &>/dev/null; then
+        echo "pkg_resources not available: installing setuptools<81 for ament"
+        python3 -m pip install "setuptools<81"
+    fi
+
     source $ROS2_INSTALL_PATH/setup.bash
 
     make_dir build

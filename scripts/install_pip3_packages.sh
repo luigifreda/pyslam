@@ -82,7 +82,13 @@ if [[ "$OSTYPE" != "darwin"* ]]; then
     # for crestereo
     # Unfortunately, megengine is not supported on macOS with arm architecture
     pip install --upgrade cryptography pyOpenSSL
-    python3 -m pip install megengine -f https://megengine.org.cn/whl/mge.html
+    # megengine wheels exist only for python <= 3.10; skip it otherwise instead of retrying an index that cannot help
+    if python3 -c "import sys; sys.exit(0 if sys.version_info < (3, 11) else 1)"; then
+        python3 -m pip install --retries 1 --timeout 15 megengine -f https://megengine.org.cn/whl/mge.html || \
+            print_yellow "megengine install failed (optional: DepthEstimatorCrestereoPytorch is an equivalent alternative)"
+    else
+        print_yellow "Skipping megengine: no wheels for python $(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")') (optional: use DepthEstimatorCrestereoPytorch)"
+    fi
     #pip install megengine  # This brings issues with non-supported CUDA architecture on my machine
     # NOTE: if you do not succeed in installing megengine in your system with the pre-built wheels, you can try to install it from source with the following command:
     #   $SCRIPTS_DIR/install_megengine.sh    

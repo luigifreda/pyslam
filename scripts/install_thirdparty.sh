@@ -246,8 +246,7 @@ if [ ! -d raft_stereo ]; then
     cd raft_stereo
     #git checkout 6068c1a26f84f8132de10f60b2bc0ce61568e085 # use this commit if you hit any problems
 
-    git apply ../raft_stereo.patch
-    
+    # no local patch needed: upstream 6e93ed2 fixed the Dropbox link and the models.zip cleanup
     ./download_models.sh
 fi
 

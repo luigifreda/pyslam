@@ -1045,7 +1045,7 @@ index c075740..edbef9f 100644
  if __name__ == "__main__":
      main()
 diff --git a/requirements.txt b/requirements.txt
-index 6f2c35d..56cf773 100644
+index 6f2c35d..ddbdbe4 100644
 --- a/requirements.txt
 +++ b/requirements.txt
 @@ -6,7 +6,7 @@ torchmetrics
@@ -1057,3 +1057,21 @@ index 6f2c35d..56cf773 100644
  hydra-colorlog
  hydra-optuna-sweeper
  
+@@ -21,7 +21,7 @@ pytest          # tests
+ nvitop
+ 
+ # --------- project core --------- #
+-numpy<2.0.0  # for compatibility with Open3D 0.18.0
++numpy>=2,<2.6  # pyslam runs on numpy 2 (Open3D >= 0.19 supports it)
+ trimesh
+ roma
+ open3d
+@@ -31,7 +31,7 @@ gradio
+ matplotlib
+ tqdm
+ jupyterlab
+-opencv-python
++# opencv-python  # provided by pyslam (built from source with CUDA and non-free modules)
+ viser
+ pillow_heif
+ plotly
