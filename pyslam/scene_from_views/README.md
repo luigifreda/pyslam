@@ -241,7 +241,7 @@ result = session.result()                               # SceneFromViewsResult, 
 | `Solv3rIncrementalSession` | SOLV3R | yes | no | yes |
 | `Solv3rStreamingSession` | SOLV3R | yes | yes | no |
 
-`BufferedSession` re-runs `reconstruct()` on the buffered views (incremental) or on the anchors plus the `window` latest views (streaming), then aligns the run. Its parameters: `anchors=4`, `window=8`, `min_views=1` (use 2 for pairwise models), `align=True`, `keep_dense=True` (False keeps only the pose and intrinsics of the views that left the window), `as_pointcloud=True`; other keyword arguments go to `reconstruct()` (e.g. `optimizer`). A model's `reconstruct()` must return one estimate per input view, in input order.
+`BufferedSession` re-runs `reconstruct()` on the buffered views (incremental) or on the anchors plus the `window` latest views (streaming), then aligns the run. Its parameters: `anchors=1`, `window=11` (12 views per run; more anchors can break the run once the camera has moved away from them, see the TUM results below), `min_views=1` (use 2 for pairwise models), `align=True`, `keep_dense=True` (False keeps only the pose and intrinsics of the views that left the window), `as_pointcloud=True`; other keyword arguments go to `reconstruct()` (e.g. `optimizer`). A model's `reconstruct()` must return one estimate per input view, in input order.
 
 For SOLV3R, `create_session()` returns the native sessions (pass `native=False` for `BufferedSession`). `Solv3rIncrementalSession` appends the new views to the ongoing solve (`Solv3R.add_views`) and runs `calls` more calls, which also refines the views solved before. `Solv3rStreamingSession` wraps SOLV3R's `StreamingSolver`: presets `"L8"` (default), `"L4"`, `"S4"`, or any `StreamConfig` field as a keyword argument (`anchors`, `recent`, `memory`, `memory_stride`, `calls`, ...). Each frame is answered on arrival (`poses_at_arrival`), and refined until it leaves the recent window (`camera_poses`). These are the same values SOLV3R's own `run_stream()` reports.
 
@@ -416,6 +416,26 @@ Measured on an RTX A3000 12 GB laptop GPU (`desk` example, 48 frames at 504x378;
 | incremental session, groups of 8, 8 calls | 427 ms | 1.98 GB | 0.3% of radius |
 | streaming session, L8 | 473 ms | 1.13 GB | see the streaming note above |
 | streaming session, S4 | 184 ms | 0.89 GB | see the streaming note above |
+
+**TUM RGB-D `fr1_desk`** (full sequence: 20.4 s, 9.4 m of fast hand-held motion with motion blur; images at 640x480, resized by each model). Camera poses only, scored against ground truth with an ATE RMSE after a Sim(3) alignment of the camera centres. "Online" uses the pose of each frame when it was first answered. Measured on an RTX A3000 12 GB laptop GPU, one process per method. Timings include preprocessing and postprocessing (point clouds) and are indicative.
+
+| Input | Method | ATE RMSE (max) | Online ATE | Mean rot. error | Time per frame | Peak VRAM |
+|---|---|---|---|---|---|---|
+| 15 Hz, 307 frames | SOLV3R streaming L8 | 2.5 cm (6.2) | 2.6 cm | 1.60° | 1303 ms | 1.93 GB |
+| 15 Hz, 307 frames | SOLV3R streaming S4 | 3.1 cm (8.2) | 4.2 cm | 1.47° | 643 ms | 1.59 GB |
+| 15 Hz, 307 frames | VGGT + `BufferedSession`, 4 anchors, window 8 | 79.5 cm (fails) | 81.3 cm | 50.6° | 10.1 s | 7.07 GB |
+| 5 Hz, 103 frames | SOLV3R offline, 16 calls | 1.8 cm (4.7) | - | 1.13° | 772 ms | 3.62 GB |
+| 5 Hz, 103 frames | SOLV3R incremental session, groups of 8 | 1.8 cm (4.6) | - | 1.11° | 2050 ms | 3.64 GB |
+| 5 Hz, 103 frames | SOLV3R streaming L8 | 3.0 cm (7.1) | 3.1 cm | 2.06° | 953 ms | 1.25 GB |
+| 5 Hz, 103 frames | SOLV3R streaming S4 | 6.0 cm (21.5) | 9.0 cm | 2.06° | 420 ms | 1.05 GB |
+| 5 Hz, 103 frames | VGGT offline | out of memory | - | - | - | - |
+| 5 Hz, 103 frames | VGGT + `BufferedSession`, 4 anchors, window 8 | 80.7 cm (fails) | 81.7 cm | 38.8° | 8.6 s | 6.86 GB |
+| 5 Hz, 103 frames | VGGT + `BufferedSession`, 1 anchor, window 11 (default) | 8.5 cm (78.4), median 2.6 cm | 5.7 cm | 2.38° | 7.9 s | 6.86 GB |
+
+Observations:
+- SOLV3R's native streaming keeps the error flat over the whole sequence: the L8 ATE is 2.1 cm after 50 frames and 2.5 cm after 307 frames. On sparser input, streaming loses accuracy (S4 at 5 Hz), while offline and incremental reach 1.8 cm. Offline and incremental on all 307 frames run out of memory on 12 GB: the solve attends globally over all views.
+- The generic `BufferedSession` with 4 anchors breaks 6.7 s into the sequence, at the fastest motion. The first frames, which are in every run, no longer overlap the window, so VGGT returns a wrong solve, and every later run is aligned to it. With 1 anchor (now the default), the trajectory holds, at a median error of 2.6 cm. One frame is off by 78 cm, because the session keeps a wrong estimate once it leaves the window (there is no outlier rejection). `BufferedSession` is a fallback for models without a native session, not a SLAM front-end: it re-runs a full reconstruction for each new view.
+- For this benchmark, VGGT's aggregator was cast to bf16 (`SceneFromViewsVggt` keeps fp32 weights). With fp32 weights (4.7 GB), only about 6 frames fit on this GPU. The pose difference between the bf16 and fp32 runs is about 1 mm on 4 frames. Offline VGGT on 103 frames still runs out of memory.
 
 ---
 
@@ -1048,7 +1068,7 @@ refined_poses = result.camera_poses            # refined until the frame left th
 
 # Any other model: generic session (re-runs reconstruct() and aligns the runs)
 vggt = scene_from_views_factory(SceneFromViewsType.VGGT, device='cuda')
-session = vggt.create_session("streaming", anchors=4, window=8)
+session = vggt.create_session("streaming", anchors=1, window=11)
 for frame in video_frames:
     session.add_views([frame])
 result = session.result()

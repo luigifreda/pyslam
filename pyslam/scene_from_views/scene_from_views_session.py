@@ -332,8 +332,8 @@ class BufferedSession(SceneFromViewsSession):
         self,
         reconstructor,
         mode: str = "incremental",
-        anchors: int = 4,
-        window: int = 8,
+        anchors: int = 1,
+        window: int = 11,
         min_views: int = 1,
         align: bool = True,
         keep_dense: bool = True,
@@ -345,7 +345,9 @@ class BufferedSession(SceneFromViewsSession):
         Args:
             reconstructor: SceneFromViewsBase whose reconstruct() runs each update
             mode: "incremental" or "streaming"
-            anchors: streaming: first views kept in every run (they fix the solve)
+            anchors: streaming: first views kept in every run (they fix the solve). Keep it small:
+                once the camera has moved away, anchors that no longer overlap the window can
+                make the run fail (TUM fr1_desk: 4 anchors broke the trajectory, 1 did not)
             window: streaming: latest non-anchor views in every run
             min_views: views buffered before the first run (e.g. 2 for pairwise models)
             align: align each run to the previous estimates (False: keep the gauge of each run)
