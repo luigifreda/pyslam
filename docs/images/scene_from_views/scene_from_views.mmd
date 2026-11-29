@@ -7,6 +7,7 @@ graph LR;
     classDef implementation fill:#D6FFD6,stroke:#218380,stroke-width:1.5px;
     classDef result fill:#FFFACD,stroke:#E1A100,stroke-width:1.5px;
     classDef enum fill:#EAD7F3,stroke:#6A0DAD,stroke-width:1.5px;
+    classDef session fill:#FFE8CC,stroke:#D2691E,stroke-width:1.5px;
 
     %% Factory creates different implementations based on type
     scene_from_views_factory -->|"`_SceneFromViewsType.DEPTH_ANYTHING_V3_`"| SceneFromViewsDepthAnythingV3;
@@ -15,7 +16,8 @@ graph LR;
     scene_from_views_factory -->|"`_SceneFromViewsType.VGGT_`"| SceneFromViewsVggt;
     scene_from_views_factory -->|"`_SceneFromViewsType.VGGT_ROBUST_`"| SceneFromViewsVggtRobust;
     scene_from_views_factory -->|"`_SceneFromViewsType.DUST3R_`"| SceneFromViewsDust3r;
-    scene_from_views_factory -->|"`_SceneFromViewsType.FAST3R_`"| SceneFromViewsFast3r
+    scene_from_views_factory -->|"`_SceneFromViewsType.FAST3R_`"| SceneFromViewsFast3r;
+    scene_from_views_factory -->|"`_SceneFromViewsType.SOLV3R_`"| SceneFromViewsSolv3r;
 
     %% Factory uses enum
     scene_from_views_factory -->|"`_uses_`"| SceneFromViewsType;
@@ -28,12 +30,23 @@ graph LR;
     SceneFromViewsVggtRobust -->|"`_is-a_`"| SceneFromViewsBase;
     SceneFromViewsDust3r -->|"`_is-a_`"| SceneFromViewsBase;
     SceneFromViewsFast3r -->|"`_is-a_`"| SceneFromViewsBase;
+    SceneFromViewsSolv3r -->|"`_is-a_`"| SceneFromViewsBase;
 
     %% Base class returns result
     SceneFromViewsBase -->|"`_returns_`"| SceneFromViewsResult;
 
     %% Base class shared pipeline
     SceneFromViewsBase -->|"`_implements_`"| reconstruct["reconstruct()<br><span style='font-size:12px;'>_Shared Pipeline_</span><br><span style='font-size:11px;'>preprocess → infer → postprocess</span>"];
+
+    %% Sessions: views added over time
+    SceneFromViewsBase -->|"`_create_session()_`"| BufferedSession["BufferedSession<br><span style='font-size:11px;'>incremental / streaming, any model</span>"];
+    SceneFromViewsSolv3r -->|"`_create_session(incremental)_`"| Solv3rIncrementalSession;
+    SceneFromViewsSolv3r -->|"`_create_session(streaming)_`"| Solv3rStreamingSession;
+    BufferedSession -->|"`_is-a_`"| SceneFromViewsSession["SceneFromViewsSession<br><span style='font-size:12px;'>add_views() / refine() / result()</span><br><span style='font-size:11px;'>stable view ids, gauge of the first estimate</span>"];
+    Solv3rIncrementalSession -->|"`_is-a_`"| SceneFromViewsSession;
+    Solv3rStreamingSession -->|"`_is-a_`"| SceneFromViewsSession;
+    BufferedSession -->|"`_re-runs + Sim(3) aligns_`"| reconstruct;
+    SceneFromViewsSession -->|"`_returns_`"| SceneFromViewsResult;
 
     %% Factory
     class scene_from_views_factory factory;
@@ -50,10 +63,16 @@ graph LR;
     class SceneFromViewsVggtRobust implementation;
     class SceneFromViewsDust3r implementation;
     class SceneFromViewsFast3r implementation;
+    class SceneFromViewsSolv3r implementation;
+
+    %% Sessions
+    class SceneFromViewsSession session;
+    class BufferedSession session;
+    class Solv3rIncrementalSession session;
+    class Solv3rStreamingSession session;
 
     %% Result structure
     class SceneFromViewsResult result;
 
     %% Enum
     class SceneFromViewsType enum;
-

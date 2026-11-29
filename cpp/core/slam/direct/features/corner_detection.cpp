@@ -94,6 +94,11 @@ std::vector<Vec2d> detect_corners(const cv::Mat &gray, const DirectSlamParams &p
     request.border = effective_border(gray, params);
     request.refine_subpixel = params.corner_subpix;
     request.subpixel_window = params.subpixel_window;
+    request.distribution = params.grid_distribution == "water_fill" ? CornerDistribution::WaterFill
+                           : params.grid_distribution == "quadtree" ? CornerDistribution::Quadtree
+                                                                    : CornerDistribution::Quota;
+    request.pad_cells = params.grid_pad_cells;
+    request.min_distance = params.grid_min_distance;
     return detect_grid_fast(gray, request, detection_mask(gray, request.border, occupied));
 }
 

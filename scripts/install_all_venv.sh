@@ -90,7 +90,7 @@ $SCRIPTS_DIR/detectron_check.sh
 $SCRIPTS_DIR/install_final_pip_pins.sh
 
 # Model weights of the thirdparty integrations are downloaded on first use.
-# Set PYSLAM_PREFETCH_MODELS=1 to download all of them now (~37 GB), e.g. for offline machines.
+# Set PYSLAM_PREFETCH_MODELS=1 to download all of them now (~43 GB), e.g. for offline machines.
 if [ "${PYSLAM_PREFETCH_MODELS:-0}" = "1" ]; then
     python -m pyslam.visual_models legacy --all || print_yellow "Some model weights could not be prefetched"
 fi

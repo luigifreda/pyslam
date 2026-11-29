@@ -30,6 +30,9 @@ Usage examples:
     # Using VGGT with point cloud output
     python main_scene_from_views.py --image_dir ../data/SOH --method VGGT --as_pointcloud
 
+    # Using SOLV3R (multi-view solver, no intrinsics needed)
+    python main_scene_from_views.py --image_dir ../data/SOH --method SOLV3R
+
     # Process only first 5 images
     python main_scene_from_views.py --image_dir ../data/SOH --max_images 5 --method MVDUST3R
 
@@ -247,6 +250,7 @@ def main():
             "VGGT_ROBUST",
             "DEPTH_ANYTHING_V3",
             "FAST3R",
+            "SOLV3R",
         ],
         help="Reconstruction method to use",
     )

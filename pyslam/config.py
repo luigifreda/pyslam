@@ -37,6 +37,7 @@ import math
 import ujson as json
 
 from pyslam.utilities.logging import Printer
+from pyslam.utilities.yaml_loader import load_yaml
 from pyslam.utilities.system import locally_configure_qt_environment
 from pyslam.io.dataset_types import get_sensor_type, SensorType
 from pyslam.config_parameters import Parameters
@@ -64,9 +65,9 @@ class Config:
         self.config_path = config_path  # path to config.yaml: dataset, system, and camera settings
         self.config_libs_path = config_libs_path  # path to config_libs.yaml: lib paths
         with open(self.config_path, "r") as f:
-            self.config = yaml.load(f, Loader=yaml.FullLoader)
+            self.config = load_yaml(f)
         with open(self.config_libs_path, "r") as f:
-            self.config_libs = yaml.load(f, Loader=yaml.FullLoader)
+            self.config_libs = load_yaml(f)
         self.cam_settings: dict | None = None
         self.system_settings: dict | None = None
         self.dataset_settings: dict | None = None
@@ -180,7 +181,7 @@ class Config:
         if self.general_settings_filepath is not None:
             with open(self.general_settings_filepath, "r") as stream:
                 try:
-                    self.system_settings = yaml.load(stream, Loader=yaml.FullLoader)
+                    self.system_settings = load_yaml(stream)
                 except yaml.YAMLError as exc:
                     print(exc)
         self.cam_settings = self.system_settings

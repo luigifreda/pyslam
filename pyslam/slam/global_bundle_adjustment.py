@@ -142,6 +142,15 @@ class GlobalBundleAdjustment:
                 "GlobalBundleAdjustment: GBA is already running! You can only have one GBA running at a time."
             )
             return
+        if self.process is not None and self.process.is_alive():
+            # A stopped worker may still be exiting (a thread cannot be killed). Starting now would
+            # reset the abort flag and the queues that worker still uses.
+            self.process.join(timeout=self._join_timeout())
+            if self.process.is_alive():
+                Printer.red(
+                    "GlobalBundleAdjustment: the previous GBA worker is still exiting, not starting a new one."
+                )
+                return
 
         if self.use_multiprocessing:
             empty_queue(
@@ -226,18 +235,26 @@ class GlobalBundleAdjustment:
         if self.is_running():
             GlobalBundleAdjustment.print("GlobalBundleAdjustment: stopping...")
             self.abort()
-            if self.process.is_alive():
-                timeout = (
-                    Parameters.kMultiprocessingProcessJoinDefaultTimeout
-                    if mp.get_start_method() != "spawn"
-                    else 2 * Parameters.kMultiprocessingProcessJoinDefaultTimeout
-                )
+            timeout = self._join_timeout()
+            if self.process is not None and self.process.is_alive():
                 self.process.join(timeout=timeout)
-            if self.process.is_alive():
-                message = "GlobalBundleAdjustment: WARNING: GBA process did not terminate in time, forced kill."
-                GlobalBundleAdjustment.print(message)
-                Printer.orange(message)
-                self.process.terminate()
+            if self.process is not None and self.process.is_alive():
+                if self.use_multiprocessing:
+                    message = "GlobalBundleAdjustment: WARNING: GBA process did not terminate in time, forced kill."
+                    GlobalBundleAdjustment.print(message)
+                    Printer.orange(message)
+                    # terminate() only sends SIGTERM: wait for the exit, then SIGKILL if needed.
+                    self.process.terminate()
+                    self.process.join(timeout=timeout)
+                    if self.process.is_alive():
+                        self.process.kill()
+                        self.process.join(timeout=timeout)
+                else:
+                    # A thread cannot be killed; it exits at its next abort check. start()
+                    # refuses to launch a new GBA until it has.
+                    message = "GlobalBundleAdjustment: WARNING: GBA thread did not stop in time, it is still exiting."
+                    GlobalBundleAdjustment.print(message)
+                    Printer.orange(message)
             if self.use_multiprocessing:
                 empty_queue(self.q_message)
             else:
@@ -245,6 +262,14 @@ class GlobalBundleAdjustment:
             self._is_running.value = 0
             self._is_correcting.value = 0
             GlobalBundleAdjustment.print("GlobalBundleAdjustment: stopped")
+
+    @staticmethod
+    def _join_timeout():
+        return (
+            Parameters.kMultiprocessingProcessJoinDefaultTimeout
+            if mp.get_start_method() != "spawn"
+            else 2 * Parameters.kMultiprocessingProcessJoinDefaultTimeout
+        )
 
     def quit(self):
         # Final shutdown: stop GBA and release the multiprocessing manager. GBA cannot be restarted after this.

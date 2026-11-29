@@ -17,22 +17,27 @@
 * along with PYSLAM. If not, see <http://www.gnu.org/licenses/>.
 """
 
+from typing import TYPE_CHECKING
+
 from .scene_from_views_types import SceneFromViewsType
-from .scene_from_views_base import SceneFromViewsBase
 
-from pyslam.utilities.system import import_from
+# Model wrappers, the optimizers and pyslam.utilities.system (torch) are imported lazily, in the
+# branch that needs them, so importing the factory stays cheap.
+if TYPE_CHECKING:
+    from .scene_from_views_base import SceneFromViewsBase
 
-from pyslam.scene_from_views.optimizers import (
-    DEFAULT_SPARSE_OPTIMIZER_CONFIG,
-    DEFAULT_DENSE_OPTIMIZER_CONFIG,
-)
+
+def import_from(module, name):
+    from pyslam.utilities.system import import_from as _import_from
+
+    return _import_from(module, name)
 
 
 def scene_from_views_factory(
     scene_from_views_type: SceneFromViewsType = SceneFromViewsType.DEPTH_ANYTHING_V3,
     device=None,
     **kwargs,
-) -> SceneFromViewsBase:
+) -> "SceneFromViewsBase":
     """
     Factory function to create a SceneFromViews reconstructor based on the specified type.
 
@@ -69,6 +74,8 @@ def scene_from_views_factory(
         # Allow callers to override the optimizer config via kwargs
         optimizer_config = kwargs.pop("optimizer_config", None)
         if optimizer_config is None:
+            from .optimizers.scene_optimizer_config import DEFAULT_SPARSE_OPTIMIZER_CONFIG
+
             optimizer_config = DEFAULT_SPARSE_OPTIMIZER_CONFIG.copy()
             # optimizer_config = DEFAULT_DENSE_OPTIMIZER_CONFIG.copy()
         return SceneFromViewsMast3r(
@@ -118,6 +125,8 @@ def scene_from_views_factory(
         # Allow callers to override the optimizer config via kwargs
         optimizer_config = kwargs.pop("optimizer_config", None)
         if optimizer_config is None:
+            from .optimizers.scene_optimizer_config import DEFAULT_DENSE_OPTIMIZER_CONFIG
+
             # optimizer_config = DEFAULT_SPARSE_OPTIMIZER_CONFIG.copy()
             optimizer_config = DEFAULT_DENSE_OPTIMIZER_CONFIG.copy()
         return SceneFromViewsDust3r(
@@ -135,6 +144,16 @@ def scene_from_views_factory(
                 "SceneFromViewsFast3r",
             )
         return SceneFromViewsFast3r(device=device, **kwargs)
+
+    elif scene_from_views_type == SceneFromViewsType.SOLV3R:
+        try:
+            from .scene_from_views_solv3r import SceneFromViewsSolv3r
+        except ImportError:
+            SceneFromViewsSolv3r = import_from(
+                "pyslam.scene_from_views.scene_from_views_solv3r",
+                "SceneFromViewsSolv3r",
+            )
+        return SceneFromViewsSolv3r(device=device, **kwargs)
 
     else:
         raise ValueError(f"Invalid scene_from_views_type: {scene_from_views_type}")

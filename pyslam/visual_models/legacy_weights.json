@@ -184,6 +184,56 @@
     },
     "url": "https://ml-site.cdn-apple.com/models/depth-pro/depth_pro.pt"
   },
+  "DEPTH_PRO_2_B": {
+    "archive": false,
+    "files": {
+      "thirdparty/ml_depth_pro_2/checkpoints/depthpro2-b-xb7m9egktw.pt": {
+        "sha256": "172a7bf6c3e2078a31b56f47148f861e25961f5bb0247b999fd7bad9f1036aae",
+        "size": 386124571
+      }
+    },
+    "url": "https://ml-site.cdn-apple.com/models/depth-pro-2/depthpro2-b-xb7m9egktw.pt"
+  },
+  "DEPTH_PRO_2_FOV": {
+    "archive": false,
+    "files": {
+      "thirdparty/ml_depth_pro_2/checkpoints/depthpro2-fov-ew55zg4kq7.pt": {
+        "sha256": "37fd480f30883879bfed412716fc26e6f5fdd1dbc22fe7a3e37fa659a0a817c4",
+        "size": 93884773
+      }
+    },
+    "url": "https://ml-site.cdn-apple.com/models/depth-pro-2/depthpro2-fov-ew55zg4kq7.pt"
+  },
+  "DEPTH_PRO_2_H": {
+    "archive": false,
+    "files": {
+      "thirdparty/ml_depth_pro_2/checkpoints/depthpro2-h-eivtm5w7m5.pt": {
+        "sha256": "ae39cfb7b08539f84db4a1e550761716adffb570d5c9ac3aa43a84a818340a2a",
+        "size": 3488607459
+      }
+    },
+    "url": "https://ml-site.cdn-apple.com/models/depth-pro-2/depthpro2-h-eivtm5w7m5.pt"
+  },
+  "DEPTH_PRO_2_L": {
+    "archive": false,
+    "files": {
+      "thirdparty/ml_depth_pro_2/checkpoints/depthpro2-l-tegstu7fim.pt": {
+        "sha256": "24d717ae51d75a14e3c4c15699c5453129d4e8907cdc53dd756d0d5265f3e769",
+        "size": 1335953363
+      }
+    },
+    "url": "https://ml-site.cdn-apple.com/models/depth-pro-2/depthpro2-l-tegstu7fim.pt"
+  },
+  "DEPTH_PRO_2_S": {
+    "archive": false,
+    "files": {
+      "thirdparty/ml_depth_pro_2/checkpoints/depthpro2-s-bgcc6f8bg3.pt": {
+        "sha256": "23ce46c7b39678e2e9d6983fbcfa2366e0f691ffedc300f6cb3efa082f2fc590",
+        "size": 97312859
+      }
+    },
+    "url": "https://ml-site.cdn-apple.com/models/depth-pro-2/depthpro2-s-bgcc6f8bg3.pt"
+  },
   "DETIC": {
     "archive": false,
     "files": {

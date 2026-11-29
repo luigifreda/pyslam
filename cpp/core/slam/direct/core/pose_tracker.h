@@ -115,6 +115,9 @@ class PoseTracker {
     virtual void on_keyframe(const TrackingFrame &, int /*keyframe_id*/, TrackerMapState &) {}
     // A monocular loop correction scaled the geometry seen from keyframe i by 1/scales[i].
     virtual void apply_keyframe_scales(const std::vector<double> & /*scales*/) {}
+    // Bundle adjustment or a loop correction moved the poses: T_last_w is the corrected pose of
+    // the last accepted frame (the image the tracker last saw).
+    virtual void on_pose_corrected(const Eigen::Isometry3d & /*T_last_w*/) {}
 
   protected:
     CameraPtr camera_;

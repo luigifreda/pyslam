@@ -199,6 +199,23 @@ cd $ROOT_DIR
 
 
 print_blue "=================================================================="
+print_blue "Configuring and building thirdparty/ml_depth_pro_2 ..."
+
+cd thirdparty
+if [ ! -d ml_depth_pro_2 ]; then
+    git clone https://github.com/apple-aiml-research/ml-depth-pro-2.git ml_depth_pro_2
+    cd ml_depth_pro_2
+    git checkout aa389cbb0b74341664ed663a0966c859905cd6c0 # tested version
+    # NOTE: checkpoints/depthpro2-*.pt are downloaded on first use (pyslam/visual_models/legacy_weights.json)
+fi
+# Imported from thirdparty/ml_depth_pro_2/src (config_libs.yaml), so only the runtime dependencies are
+# installed (not the CLI ones). Its DINOv3 backbones need timm>=1.0.27 (see install_pip3_semantics.sh).
+pip install "timm>=1.0.27,<1.1" "av>=14.1" "pillow>=11.3" pillow-heif "huggingface-hub>=1.0"
+
+cd $ROOT_DIR
+
+
+print_blue "=================================================================="
 print_blue "Configuring and building thirdparty/depth_anything_v2 ..."
 
 cd thirdparty
@@ -371,6 +388,29 @@ if [ "$CUDA_VERSION" != "0" ]; then
 else
     print_yellow "Fast3R requires CUDA. Skipping..."
 fi 
+
+cd $ROOT_DIR
+
+print_blue "=================================================================="
+print_blue "Configuring and building thirdparty/solv3r ..."
+
+if [ "$CUDA_VERSION" != "0" ]; then
+    # we need CUDA (bfloat16 inference)
+
+    cd thirdparty
+    if [ ! -d solv3r ]; then
+        git clone https://github.com/ubc-vision/solv3r.git solv3r
+        cd solv3r
+        git checkout c3851d30fa5c8574352d6b2e1144b5b25143640d # tested version
+        cd ..
+    fi
+    # Imported from thirdparty/solv3r (config_libs.yaml), so it is not pip-installed: its runtime
+    # dependencies (torch, safetensors, huggingface_hub, scipy, opencv, pillow, onnxruntime) are
+    # already in the pyslam environment. The weights (Hugging Face jgkwak/solv3r, NVIDIA License:
+    # non-commercial research use) are downloaded on first use.
+else
+    print_yellow "SOLV3R requires CUDA. Skipping..."
+fi
 
 print_blue "=================================================================="
 

@@ -33,6 +33,7 @@ import concurrent.futures
 from pyslam.utilities.data_management import merge_dicts
 from pyslam.utilities.logging import Printer
 from pyslam.utilities.run_command import run_command_async, run_command_sync
+from pyslam.utilities.yaml_loader import load_yaml, safe_load_yaml
 import traceback
 from pathlib import Path
 
@@ -210,7 +211,7 @@ class SlamEvaluationManager:
         dataset_settings_path = dataset["settings_path"]
         if not os.path.exists(dataset_settings_path):
             raise Exception(f"Dataset settings file {dataset_settings_path} does not exist")
-        dataset_settings = yaml.load(open(dataset_settings_path, "r"), Loader=yaml.FullLoader)
+        dataset_settings = load_yaml(open(dataset_settings_path, "r"))
         preset_dataset_settings = (
             preset_parameters["settings"] if "settings" in preset_parameters else None
         )
@@ -228,8 +229,8 @@ class SlamEvaluationManager:
                 raise Exception(
                     f"Dataset settings stereo file {dataset_settings_stereo_path} does not exist"
                 )
-            dataset_settings_stereo = yaml.load(
-                open(dataset_settings_stereo_path, "r"), Loader=yaml.FullLoader
+            dataset_settings_stereo = load_yaml(
+                open(dataset_settings_stereo_path, \"r\")
             )
             if preset_dataset_settings:
                 dataset_settings_stereo = update_yaml_dict(
@@ -267,7 +268,7 @@ class SlamEvaluationManager:
         # print(f"current_config_file_str: {current_config_file_str}")
 
         # Load as dictionary
-        current_config_file = yaml.safe_load(current_config_file_str)
+        current_config_file = safe_load_yaml(current_config_file_str)
         # Clean up unused dataset sections
         current_config_file = remove_unused_datasets(current_config_file)
         # print(f'current_config_file: {current_config_file}')

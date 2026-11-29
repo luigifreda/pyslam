@@ -41,6 +41,7 @@ SemiDirectPoseTracker::SemiDirectPoseTracker(CameraPtr camera, const DirectSlamP
 void SemiDirectPoseTracker::reset() {
     seeds_.clear();
     prev_gray_.release();
+    has_prev_pose_ = false;
 }
 
 TrackingResult SemiDirectPoseTracker::track(const TrackingInput &input) {
@@ -128,6 +129,8 @@ AcceptOutcome SemiDirectPoseTracker::after_accept(const TrackingFrame &frame, co
                                                   TrackerMapState &state) {
     update_depth_seeds(frame.gray, T_cur_w, state.map);
     prev_gray_ = frame.gray.clone();
+    prev_T_w_ = T_cur_w;
+    has_prev_pose_ = true;
     promote_depth_seeds(T_cur_w, state);
     return {};
 }
@@ -135,6 +138,11 @@ AcceptOutcome SemiDirectPoseTracker::after_accept(const TrackingFrame &frame, co
 void SemiDirectPoseTracker::on_keyframe(const TrackingFrame &frame, int keyframe_id, TrackerMapState &state) {
     spawn_depth_seeds(frame, keyframe_id, state);
     prev_gray_ = frame.gray.clone();
+    const auto &keyframes = state.map.keyframes();
+    if (keyframe_id >= 0 && static_cast<size_t>(keyframe_id) < keyframes.size()) {
+        prev_T_w_ = keyframes[static_cast<size_t>(keyframe_id)].pose.isometry3d();
+        has_prev_pose_ = true;
+    }
     release_idle_keyframe_images(state.map);
 }
 
@@ -146,6 +154,12 @@ void SemiDirectPoseTracker::apply_keyframe_scales(const std::vector<double> &sca
         seed.belief.mu *= scale;
         seed.belief.sigma2 *= scale * scale;
     }
+}
+
+void SemiDirectPoseTracker::on_pose_corrected(const Eigen::Isometry3d &T_last_w) {
+    // prev_gray_ is the last accepted frame. Its pose must follow BA and loop corrections,
+    // which also move the keyframe poses the seed motion prior unprojects from.
+    if (has_prev_pose_) prev_T_w_ = T_last_w;
 }
 
 void SemiDirectPoseTracker::spawn_depth_seeds(const TrackingFrame &frame, int keyframe_id,
@@ -225,7 +239,30 @@ void SemiDirectPoseTracker::update_depth_seeds(const cv::Mat &gray, const Eigen:
         if (prev_gray_.empty() || prev_gray_.size() != gray.size()) {
             for (size_t i : tracked_index) seeds_[i].tracked = false;
         } else {
-            const LkTrack lk = track_pyramidal_lk(prev_gray_, gray, tracked_prev, tracked_prev, params_);
+            std::vector<Vec2d> guess = tracked_prev;
+            if (params_.seed_lk_motion_prior && has_prev_pose_) {
+                // Shift each start point by the motion of the seed's mean-depth point between the
+                // previous and the current pose; the rotation part does not depend on the depth.
+                const auto &keyframes = map.keyframes();
+                for (size_t k = 0; k < tracked_index.size(); ++k) {
+                    const DepthSeed &seed = seeds_[tracked_index[k]];
+                    if (seed.keyframe_id < 0 || static_cast<size_t>(seed.keyframe_id) >= keyframes.size() ||
+                        !(seed.belief.mu > 0.0)) {
+                        continue;
+                    }
+                    Vec3d X_ref = Vec3d::Zero();
+                    if (!lift_pixel_depth(*camera_, seed.pixel, 1.0 / seed.belief.mu, X_ref)) continue;
+                    const Vec3d X_w = keyframes[static_cast<size_t>(seed.keyframe_id)].pose.isometry3d().inverse() * X_ref;
+                    const Vec3d X_prev = prev_T_w_ * X_w;
+                    const Vec3d X_cur = T_cur_w * X_w;
+                    if (!(X_prev.z() > kMinTrackingDepth) || !(X_cur.z() > kMinTrackingDepth)) continue;
+                    const Vec2d uv_prev = camera_->project_point(X_prev).first;
+                    const Vec2d uv_cur = camera_->project_point(X_cur).first;
+                    const Vec2d shifted = tracked_prev[k] + (uv_cur - uv_prev);
+                    if (shifted.allFinite()) guess[k] = shifted;
+                }
+            }
+            const LkTrack lk = track_pyramidal_lk(prev_gray_, gray, tracked_prev, guess, params_);
             for (size_t k = 0; k < tracked_index.size(); ++k) {
                 DepthSeed &seed = seeds_[tracked_index[k]];
                 seed.tracked = lk.status[k] != 0;

@@ -20,7 +20,10 @@
 #pragma once
 
 #include <any>
+#include <charconv>
+#include <cmath>
 #include <cstdint>
+#include <system_error>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -287,6 +290,37 @@ inline std::ostream &operator<<(std::ostream &os, const Value &v) {
 
 // The ConfigDict class is a dictionary that can be used to store configuration settings.
 // It is able to convert between different types and handle nested dictionaries.
+namespace detail {
+// A string that is entirely one finite number, e.g. "3e-6" from a YAML 1.1 loader, which
+// only reads floats with a decimal point. Trailing text, whitespace, overflow, nan or inf is
+// not one. std::from_chars ignores the C locale, so "1.5" parses even under a comma-decimal
+// LC_NUMERIC (which GUI toolkits may install); a single leading '+' is accepted like strtod.
+inline const char *skip_plus(const std::string &text) {
+    const char *begin = text.data();
+    return (text.size() > 1 && begin[0] == '+' && begin[1] != '-' && begin[1] != '+') ? begin + 1 : begin;
+}
+inline bool parse_double_strict(const std::string &text, double &out) {
+    if (text.empty()) return false;
+    const char *begin = skip_plus(text);
+    const char *end = text.data() + text.size();
+    double value = 0.0;
+    const auto [ptr, ec] = std::from_chars(begin, end, value);
+    if (ec != std::errc() || ptr != end || !std::isfinite(value)) return false;
+    out = value;
+    return true;
+}
+inline bool parse_int_strict(const std::string &text, int64_t &out) {
+    if (text.empty()) return false;
+    const char *begin = skip_plus(text);
+    const char *end = text.data() + text.size();
+    int64_t value = 0;
+    const auto [ptr, ec] = std::from_chars(begin, end, value);
+    if (ec != std::errc() || ptr != end) return false;
+    out = value;
+    return true;
+}
+} // namespace detail
+
 class ConfigDict : public Dict {
   public:
     using Dict::Dict; // inherit constructors
@@ -326,6 +360,11 @@ class ConfigDict : public Dict {
                 return static_cast<T>(*p);
             if (auto p = v.get_if<float>())
                 return static_cast<T>(*p);
+            if (auto p = v.get_if<std::string>()) {
+                int64_t parsed = 0;
+                if (detail::parse_int_strict(*p, parsed))
+                    return static_cast<T>(parsed);
+            }
         } else if constexpr (std::is_same_v<T, double> || std::is_same_v<T, float>) {
             if (auto p = v.get_if<double>())
                 return static_cast<T>(*p);
@@ -335,6 +374,20 @@ class ConfigDict : public Dict {
                 return static_cast<T>(*p);
             if (auto p = v.get_if<int>())
                 return static_cast<T>(*p);
+            if (auto p = v.get_if<std::string>()) {
+                double parsed = 0.0;
+                if (detail::parse_double_strict(*p, parsed))
+                    return static_cast<T>(parsed);
+            }
+        } else if constexpr (std::is_same_v<T, bool>) {
+            // YAML settings often write flags as 0/1; read integers as false/true
+            // instead of silently falling back to the default.
+            if (auto p = v.get_if<bool>())
+                return *p;
+            if (auto p = v.get_if<int>())
+                return *p != 0;
+            if (auto p = v.get_if<int64_t>())
+                return *p != 0;
         } else if constexpr (std::is_same_v<T, ConfigDict>) {
             // Special case for ConfigDict - convert from Dict if needed
             if (auto p = v.get_if<Dict>()) {

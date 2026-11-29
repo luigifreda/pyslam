@@ -179,11 +179,11 @@ Another cornerstone of the framework is standardized dataset handling. By provid
 
 Functionally, pySLAM supports the full visual SLAM pipeline with monocular, stereo, and RGB-D configurations. It accommodates both traditional local features and deep-learning-based methods, and includes loop closure detection integrated with optimization backends like g2o\cite{g2o_kummerle} and GTSAM\cite{factor_graphs_for_robot_perception}. The framework also supports 3D reconstruction via different voxel grid models, TSDF\cite{dong2022ash} and emerging techniques like Gaussian Splatting\cite{bao20253d}, and integrates deep learning models for depth prediction and semantic scene understanding.
 
-Beyond SLAM, pySLAM also provides a unified \textit{ScenefromViews} architecture for modern feed-forward inference of 3D scenes from multiple views. The module supports both pairwise models (DUSt3R\cite{wang2023dust3r}, MASt3R\cite{leroy2024grounding}) that process image pairs and perform global alignment, as well as multi-view models (Depth Anything V3\cite{depthanything3}, MV-DUSt3R\cite{tang2025mv}, VGGT\cite{wang2025vggt}, robust VGGT\cite{vggt_robust}, and Fast3R\cite{yang2025fast3r}) that process multiple views simultaneously in a single forward pass. This modular design enables flexible integration of diverse 3D reconstruction techniques while maintaining a consistent API across different model architectures.
+Beyond SLAM, pySLAM also provides a unified \textit{ScenefromViews} architecture for modern feed-forward inference of 3D scenes from multiple views. The module supports both pairwise models (DUSt3R\cite{wang2023dust3r}, MASt3R\cite{leroy2024grounding}) that process image pairs and perform global alignment, as well as multi-view models (Depth Anything V3\cite{depthanything3}, MV-DUSt3R\cite{tang2025mv}, VGGT\cite{wang2025vggt}, robust VGGT\cite{vggt_robust}, and Fast3R\cite{yang2025fast3r}) that process multiple views simultaneously in a single forward pass, and the multi-view solver SOLV3R\cite{kwak2026solv3r}. Sessions extend the same interface to views added over time, in an incremental or a streaming mode. This modular design enables flexible integration of diverse 3D reconstruction techniques while maintaining a consistent API across different model architectures.
 
 Together, these capabilities position pySLAM as a powerful research toolkit -- aiming to be a ``Swiss army knife`` for SLAM development, evaluation, and education. By streamlining reproducibility, supporting modular experimentation, and lowering the technical threshold for entry, pySLAM addresses some of the most persistent challenges in contemporary SLAM research.
 
-The remainder of this document is organized as follows. Section~\ref{main-features} summarizes the main features of the framework, and Section~\ref{related-work} relates pySLAM to prior SLAM systems and to the methods it integrates. Section~\ref{sec:architecture} describes the system architecture: the indirect (feature-based) pipeline and its main components, the direct and semi-direct pipeline, the C++ core, the camera models, and the Scene from Views module. Section~\ref{supported-components-and-models} lists the supported components and models. Section~\ref{evaluating-slam} presents the evaluation tools, the results obtained on TUM, EuRoC, and KITTI, the automated test suite, and an initial validation of the camera models on TUM-VI. Section~\ref{conclusions} concludes and outlines future work. Appendix~\ref{usage} describes how to run the main tools, and Appendix~\ref{configuration} how to configure datasets and cameras.
+The remainder of this document is organized as follows. Section~\ref{main-features} summarizes the main features of the framework, and Section~\ref{related-work} relates pySLAM to prior SLAM systems and to the methods it integrates. Section~\ref{sec:architecture} describes the system architecture: the indirect (feature-based) pipeline and its main components, the direct and semi-direct pipeline, the C++ core, the camera models, and the Scene from Views module. Section~\ref{supported-components-and-models} lists the supported components and models. Section~\ref{evaluating-slam} presents the evaluation tools, the results obtained on TUM, EuRoC, and KITTI, the automated test suite, and an initial validation of the camera models on TUM-VI. Section~\ref{conclusions} concludes and outlines future work. Appendix~\ref{usage} describes how to run the main tools, Appendix~\ref{configuration} how to configure datasets and cameras, and Appendix~\ref{visual-models-appendix} how to install the visual models and set their runtime options.
 
 
 \section{Main Features}\label{main-features}
@@ -212,14 +212,14 @@ The remainder of this document is organized as follows. Section~\ref{main-featur
     
     \item Integration of
     \textbf{\protect\hyperlink{depth-prediction}{depth prediction models}}
-    within the SLAM pipeline. These include DepthPro\cite{depthpro2023}, DepthAnythingV2\cite{depthanythingv2_2024},
+    within the SLAM pipeline. These include DepthPro\cite{depthpro2023}, Depth Pro 2\cite{depthpro2_2026}, DepthAnythingV2\cite{depthanythingv2_2024}, DepthAnythingV3\cite{depthanything3},
     RAFT-Stereo\cite{teed2021raft}, CREStereo\cite{li2022cres}, MASt3R\cite{master}, MVDUSt3R\cite{mvduster}, etc.
 
     \item A suite of segmentation models for
-    \textbf{\protect\hyperlink{semantic-mapping}{semantic understanding}} of
+    \textbf{\protect\hyperlink{semantic-mapping-and-image-segmentation}{semantic understanding}} of
     the scene, such as DeepLabv3\cite{chen2017rethinking}, Segformer\cite{xie2021segformer}, CLIP\cite{lin2023clip}, EOV-Seg\cite{eov_seg}, DETIC\cite{detic}, ODISE\cite{odise}, RFDETR\cite{rfdetr}, and YOLO\cite{redmon2016yolo,redmon2017yolo9000,redmon2018yolov3,bochkovskiy2020yolov4,jocher2020yolov5, wang2022yolov7, jocher2023yolov8, sapkota2025ultralytics}.
     
-    \item A \textbf{\protect\hyperlink{scene-from-views}{Scene from Views}} module providing a unified interface for feed-forward inference of 3D scenes from multiple views, supporting models such as DUSt3R\cite{wang2023dust3r}, MASt3R\cite{leroy2024grounding}, Depth Anything V3\cite{depthanything3}, MV-DUSt3R\cite{tang2025mv}, VGGT\cite{wang2025vggt}, and Fast3R\cite{yang2025fast3r}.
+    \item A \textbf{\protect\hyperlink{scene-from-views}{Scene from Views}} module providing a unified interface for feed-forward inference of 3D scenes from multiple views, supporting models such as DUSt3R\cite{wang2023dust3r}, MASt3R\cite{leroy2024grounding}, Depth Anything V3\cite{depthanything3}, MV-DUSt3R\cite{tang2025mv}, VGGT\cite{wang2025vggt}, Fast3R\cite{yang2025fast3r}, and SOLV3R\cite{kwak2026solv3r}, with incremental and streaming sessions for views added over time.
     
     \item A modular sparse SLAM \textbf{\protect\hyperlink{cpp-core}{Core}}, implemented both in Python and C++ (with custom pybind11 bindings), allowing users to switch between high-performance/speed and high-flexibility modes.
 
@@ -244,9 +244,9 @@ features}},
 aggregators}},
 \emph{\protect\hyperlink{supported-global-descriptors-and-local-descriptor-aggregation-methods}{global
 descriptors}},
-\emph{\protect\hyperlink{volumetric-reconstruction-pipeline}{volumetric
+\emph{\protect\hyperlink{volumetric-reconstruction}{volumetric
 integration}}, \emph{\protect\hyperlink{depth-prediction}{depth
-prediction}}, \emph{\protect\hyperlink{semantic-mapping}{semantic
+prediction}}, \emph{\protect\hyperlink{semantic-mapping-and-image-segmentation}{semantic
 mapping}}, \emph{\protect\hyperlink{scene-from-views}{scene from views}}, \emph{\protect\hyperlink{cpp-core}{C++ core}}, and \emph{\protect\hyperlink{direct-slam}{direct SLAM}}. It allows to explore, prototype and develop VO/SLAM
 pipelines. pySLAM is a research framework and a work in progress. It is
 not optimized for real-time performance.
@@ -330,7 +330,7 @@ camera pose estimation.
   \protect\hyperlink{evaluating-slam}{here}).
   \item
   \texttt{main\_scene\_from\_views.py} infers 3D scenes from multiple
-  images using models like Mast3r, VGGT, DepthFromAnythingV3, and Fast3R (see
+  images using models like Mast3r, VGGT, DepthFromAnythingV3, Fast3R, and SOLV3R (see
   \protect\hyperlink{scene-from-views}{here}).
 \end{itemize}
 
@@ -348,7 +348,7 @@ pySLAM contains two SLAM pipelines and a multi-view reconstruction module, summa
 Part & Entry point & Front end & Back end & Maps \\
 \midrule
 Indirect (feature-based) SLAM & \texttt{main\_slam.py} & Local features, descriptor or learned matching, local-map tracking & Local mapping thread, loop closing, global BA, volumetric and semantic mapping & Sparse map, optional dense and semantic maps \\
-Direct and semi-direct SLAM & \texttt{main\_direct\_\allowbreak slam.py} & Descriptor-free \texttt{klt}, \texttt{hybrid}, or \texttt{semi\_direct} tracking in C++ & Synchronous local BA, optional loop closing on descriptor keyframes & Direct landmark map, descriptor map for loop closing \\
+Direct and semi-direct SLAM & \texttt{main\_slam\_\allowbreak direct.py} & Descriptor-free \texttt{klt}, \texttt{hybrid}, or \texttt{semi\_direct} tracking in C++ & Synchronous local BA, optional loop closing on descriptor keyframes & Direct landmark map, descriptor map for loop closing \\
 Scene from Views & \texttt{main\_scene\_\allowbreak from\_views.py} & Learned multi-view models (DUSt3R, MASt3R, VGGT, \ldots) & Model-specific global alignment & Point clouds, meshes, camera poses \\
 \bottomrule
 \end{tabular}
@@ -389,8 +389,6 @@ The main pipeline, run by \texttt{main\_slam.py}, follows the PTAM~\cite{PTAM} a
 
 The first four modules reproduce the PTAM and ORB-SLAM decomposition. The \textit{Tracking} module serves as the front-end, while the remaining modules operate as part of the back-end.
 
-\paragraph{Stereo and RGB-D initialization.} During initialization, both stereo image extractors receive the startup feature boost. After repeated failures, the required point support is progressively relaxed, down to twice the minimum of the depth-based PnP. An initialization is accepted only if the optimization is finite and, for stereo and RGB-D, the left-image reprojection error, measured in the same way before and after BA, improves; monocular initialization keeps its original solver $\chi^2$ comparison. A reset restores the original checks.
-
 In parallel, the system constructs two types of maps:
 \begin{itemize}
 \item a \emph{sparse map} ${\cal M}_s = ({\cal K}, {\cal P})$, composed of a set of keyframes $\cal K$ and 3D points ${\cal P}$ derived from matched features;
@@ -430,6 +428,8 @@ Sect.~\ref{supported-local-features} lists the supported local feature extractor
 The diagram in Fig.~\ref{Fig:FeatureTracker} presents the architecture of the \textit{Feature Tracker} system. It is structured around a \texttt{feature\_tracker\_factory}, which instantiates specific tracker types such as \texttt{LK}, \texttt{DES\_BF}, \texttt{DES\_FLANN}, \texttt{XFEAT}\cite{barroso2024xfeat}, \texttt{LIGHTGLUE}\cite{lindenberger2023lightglue}, and \texttt{LOFTR}\cite{sun2021loftr}. Each tracker type creates a corresponding implementation (e.g., \texttt{LKFeatureTracker}, \texttt{DescriptorFeatureTracker}, etc.), all of which inherit from a common \texttt{FeatureTracker} interface.
 
 The \texttt{FeatureTracker} class is composed of several key sub-components, including a \texttt{FeatureManager}, \texttt{FeatureDetector}, \texttt{FeatureDescriptor}, \texttt{PyramidAdaptor}, \texttt{BlockAdaptor}, and \texttt{FeatureMatcher}. The \texttt{FeatureManager} also encapsulates instances of the detector, descriptor, and adaptors, highlighting the modular and reusable design of the tracking pipeline.
+
+\paragraph{Stereo and RGB-D initialization.} During initialization, both stereo image extractors receive the startup feature boost. After repeated failures, the required point support is progressively relaxed, down to twice the minimum of the depth-based PnP. An initialization is accepted only if the optimization is finite and, for stereo and RGB-D, the left-image reprojection error, measured in the same way before and after BA, improves; monocular initialization keeps its original solver $\chi^2$ comparison. A reset restores the original checks.
 
 
 \begin{figure}[!t]
@@ -478,7 +478,7 @@ The Section~\ref{supported-global-descriptors-and-local-descriptor-aggregation-m
 
 \subsubsection{Depth Estimator}
 
-The diagram in Fig.~\ref{Fig:DepthEstimator} illustrates the architecture of the \textit{Depth Estimator} module. A central \texttt{depth\_estimator\_factory} creates instances of various depth estimation backends based on the selected \texttt{depth\_estimator\_type}, including both traditional and learning-based methods such as \texttt{DEPTH\_SGBM}\cite{hirschmuller2007stereo}, \texttt{DEPTH\_RAFT\_STEREO}\cite{teed2021raft}, \texttt{DEPTH\_ANYTHING\_V2}\cite{depthanythingv2_2024}, \texttt{DEPTH\_MAST3R}\cite{master}, and \texttt{DEPTH\_MVDUST3R}\cite{mvduster}.
+The diagram in Fig.~\ref{Fig:DepthEstimator} illustrates the architecture of the \textit{Depth Estimator} module. A central \texttt{depth\_estimator\_factory} creates instances of various depth estimation backends based on the selected \texttt{depth\_estimator\_type}, including both traditional and learning-based methods such as \texttt{DEPTH\_SGBM}\cite{hirschmuller2007stereo}, \texttt{DEPTH\_RAFT\_STEREO}\cite{teed2021raft}, \texttt{DEPTH\_ANYTHING\_V2}\cite{depthanythingv2_2024}, \texttt{DEPTH\_ANYTHING\_V3}\cite{depthanything3}, \texttt{DEPTH\_PRO}\cite{depthpro2023}, \texttt{DEPTH\_PRO\_2}\cite{depthpro2_2026}, \texttt{DEPTH\_MAST3R}\cite{master}, and \texttt{DEPTH\_MVDUST3R}\cite{mvduster}. The factory imports the selected implementation lazily, when it is constructed: importing the factory loads no estimator or thirdparty package.
 
 Each estimator type instantiates a corresponding implementation (e.g., \texttt{DepthEstimatorSgbm}, \texttt{DepthEstimator\-Crestereo\-Megengine}, etc.), all inheriting from a common \texttt{DepthEstimator} interface. This base class encapsulates shared dependencies such as the \texttt{camera}, \texttt{device}, and \texttt{model} components, allowing for modular integration of heterogeneous depth estimation techniques across stereo, monocular, and multi-view pipelines.
 
@@ -521,9 +521,9 @@ The diagram in Fig.~\ref{Fig:SemanticMapping} outlines the architecture of the \
 \end{Highlighting}
 \end{Shaded}
 \end{scriptsize}
-Both these classes extend \texttt{SemanticMappingDenseBase} and runs asynchronously in a dedicated thread to process keyframes as they become available. In particular, the \texttt{SemanticMappingDenseProcess} class offloads semantic segmentation inference to a separate process, thereby making better use of CPU core parallelism.
+Both these classes extend \texttt{SemanticMappingDenseBase} and run asynchronously in a dedicated thread to process keyframes as they become available. In particular, the \texttt{SemanticMappingDenseProcess} class offloads semantic segmentation inference to a separate process, thereby making better use of CPU core parallelism.
 
-Both \texttt{SemanticMappingDense} and \texttt{SemanticMappingDenseProcess} integrate semantic information into the SLAM map by leveraging per-frame predictions from a semantic segmentation model. The segmentation model is instantiated via the \texttt{semantic\_segmentation\_factory}, based on the selected \texttt{semantic\_segmentation\_type}. Supported segmentation backends include \texttt{DEEPLABV3}\cite{chen2017rethinking}, \texttt{SEGFORMER}\cite{xie2021segformer}, \texttt{CLIP}\cite{lin2023clip}, \texttt{EOV\_SEG}\cite{eov_seg}, \texttt{DETIC}\cite{detic}, \texttt{ODISE}\cite{odise}, \texttt{YOLO}\cite{redmon2016yolo,redmon2017yolo9000,redmon2018yolov3,bochkovskiy2020yolov4,jocher2020yolov5, wang2022yolov7, jocher2023yolov8, sapkota2025ultralytics}, and \texttt{RFDETR}\cite{rfdetr}, each of which corresponds to a dedicated class (\texttt{SemanticSegmentationDeepLabV3}, \texttt{SemanticSegmentationSegformer}, \texttt{SemanticSegmentationCLIP}, \texttt{SemanticSegmentationEovSeg}, \texttt{Semantic\-Segmentation\-Detic}, \texttt{Semantic\-Segmentation\-Odise}), \texttt{Semantic\-Segmentation\-RfDetr}), \texttt{Semantic\-Segmentation\-Yolo}), all inheriting from the shared \texttt{SemanticSegmentationBase}.
+Both \texttt{SemanticMappingDense} and \texttt{SemanticMappingDenseProcess} integrate semantic information into the SLAM map by leveraging per-frame predictions from a semantic segmentation model. The segmentation model is instantiated via the \texttt{semantic\_segmentation\_factory}, based on the selected \texttt{semantic\_segmentation\_type}. Supported segmentation backends include \texttt{DEEPLABV3}\cite{chen2017rethinking}, \texttt{SEGFORMER}\cite{xie2021segformer}, \texttt{CLIP}\cite{lin2023clip}, \texttt{EOV\_SEG}\cite{eov_seg}, \texttt{DETIC}\cite{detic}, \texttt{ODISE}\cite{odise}, \texttt{YOLO}\cite{redmon2016yolo,redmon2017yolo9000,redmon2018yolov3,bochkovskiy2020yolov4,jocher2020yolov5, wang2022yolov7, jocher2023yolov8, sapkota2025ultralytics}, and \texttt{RFDETR}\cite{rfdetr}, each of which corresponds to a dedicated class (\texttt{SemanticSegmentationDeepLabV3}, \texttt{SemanticSegmentationSegformer}, \texttt{SemanticSegmentationCLIP}, \texttt{SemanticSegmentationEovSeg}, \texttt{Semantic\-Segmentation\-Detic}, \texttt{Semantic\-Segmentation\-Odise}, \texttt{Semantic\-Segmentation\-Yolo}, \texttt{Semantic\-Segmentation\-RfDetr}), all inheriting from the shared \texttt{SemanticSegmentationBase}.
 
 The system supports multiple semantic feature representations~--~such as categorical labels, probability vectors, and high-dimensional feature embeddings~--~and fuses them into the map using configurable methods like count-based fusion, Bayesian fusion, or feature averaging.
 
@@ -551,7 +551,7 @@ A more in-depth presentation of the semantic mapping module is provided in~\cite
 \label{Fig:DirectSLAMComponents}
 \end{figure}
 
-\texttt{main\_slam\_direct.py} runs a second visual SLAM pipeline, which exists only in C++ (\texttt{cpp/core/slam\_direct}) and is compiled into the same \texttt{cpp\_core} module. Tracking and local mapping are descriptor-free: their correspondences come from image intensities on raw pixels (grid FAST or GFTT corners, pyramidal Lucas--Kanade, photometric patch alignment), and descriptors are extracted only on separate keyframes for the optional loop closing. The pipeline reuses the configuration, datasets, camera factory, viewers, and feature-trail renderer of the indirect pipeline. It does not provide dense or semantic mapping.
+\texttt{main\_slam\_direct.py} runs a second visual SLAM pipeline, which exists only in C++ (\texttt{cpp/core/slam/direct}) and is compiled into the same \texttt{cpp\_core} module. Tracking and local mapping are descriptor-free: their correspondences come from image intensities on raw pixels (grid FAST or GFTT corners, pyramidal Lucas--Kanade, photometric patch alignment), and descriptors are extracted only on separate keyframes for the optional loop closing. The pipeline reuses the configuration, datasets, camera factory, viewers, and feature-trail renderer of the indirect pipeline. It does not provide dense or semantic mapping.
 
 \subsubsection{Workflow and Components}
 
@@ -746,6 +746,8 @@ The \texttt{pyslam.visual\_models} catalog lists every visual model integrated i
 \item The command-line tool \texttt{python -m pyslam.visual\_models}, which the script \texttt{install\_visual\_model.sh} in \texttt{scripts/} also calls, ties these together: \texttt{check} and \texttt{table} read the registry, \texttt{install} runs the installer, and \texttt{prefetch} fetches one registered weight file through the resolver.
 \end{itemize}
 
+Appendix~\ref{visual-models-appendix} describes how to install the models, their runtime behavior and optional accelerations, and their licenses.
+
 \hypertarget{scene-from-views}{%
 \subsection{3D Scene from Views}\label{scene-from-views}}
 
@@ -757,23 +759,27 @@ The \texttt{pyslam.visual\_models} catalog lists every visual model integrated i
 \label{Fig:SceneFromViews}
 \end{figure}
 
-The diagram in Fig.~\ref{Fig:SceneFromViews} illustrates the architecture of the \textit{Scene from Views} module, which provides a unified interface for feed-forward 3D scene reconstruction from multiple views. At its core, the \texttt{scene\_from\_views\_factory} instantiates specific reconstruction models based on the selected \texttt{SceneFromViewsType}, such as \texttt{DUST3R}\cite{wang2023dust3r}, \texttt{MAST3R}\cite{leroy2024grounding}, \texttt{DEPTH\_ANYTHING\_V3}\cite{depthanything3}, \texttt{MVDUST3R}\cite{tang2025mv}, \texttt{VGGT}\cite{wang2025vggt}, \texttt{VGGT\_ROBUST}\cite{vggt_robust}, and \texttt{FAST3R}\cite{yang2025fast3r}.
+The diagram in Fig.~\ref{Fig:SceneFromViews} illustrates the architecture of the \textit{Scene from Views} module, which provides a unified interface for feed-forward 3D scene reconstruction from multiple views. At its core, the \texttt{scene\_from\_views\_factory} instantiates specific reconstruction models based on the selected \texttt{SceneFromViewsType}, such as \texttt{DUST3R}\cite{wang2023dust3r}, \texttt{MAST3R}\cite{leroy2024grounding}, \texttt{DEPTH\_ANYTHING\_V3}\cite{depthanything3}, \texttt{MVDUST3R}\cite{tang2025mv}, \texttt{VGGT}\cite{wang2025vggt}, \texttt{VGGT\_ROBUST}\cite{vggt_robust}, \texttt{FAST3R}\cite{yang2025fast3r}, and \texttt{SOLV3R}\cite{kwak2026solv3r}.
 
-Each type creates a corresponding implementation (e.g., \texttt{SceneFromViewsDust3r}, \texttt{SceneFromViewsMast3r}, \texttt{SceneFromViewsDepthAnythingV3}, \texttt{SceneFromViewsMvdust3r}, \texttt{SceneFromViewsVggt}, \texttt{SceneFromViewsVggtRobust}, \texttt{SceneFromViewsFast3r}), all inheriting from a common \texttt{SceneFromViewsBase}. This base class implements a unified three-step reconstruction pipeline: \texttt{preprocess\_images()} prepares input images for the specific model, \texttt{infer()} runs model inference, and \texttt{postprocess\_results()} converts raw model output to a standardized \texttt{SceneFromViewsResult} format containing merged point clouds, meshes, camera poses, and optional depth maps or intrinsics.
+Each type creates a corresponding implementation (e.g., \texttt{SceneFromViewsDust3r}, \texttt{SceneFromViewsMast3r}, \texttt{SceneFromViewsDepthAnythingV3}, \texttt{SceneFromViewsMvdust3r}, \texttt{SceneFromViewsVggt}, \texttt{SceneFromViewsVggtRobust}, \texttt{SceneFromViewsFast3r}, \texttt{SceneFromViewsSolv3r}), all inheriting from a common \texttt{SceneFromViewsBase}. This base class implements a unified three-step reconstruction pipeline: \texttt{preprocess\_images()} prepares input images for the specific model, \texttt{infer()} runs model inference, and \texttt{postprocess\_results()} converts raw model output to a standardized \texttt{SceneFromViewsResult} format containing merged point clouds, meshes, camera poses, and optional depth maps or intrinsics.
 
-The module supports both pairwise models (\texttt{DUSt3R}\cite{wang2023dust3r}, \texttt{MASt3R}\cite{leroy2024grounding}) that are feed-forward per pair and then run global alignment, as well as multi-view models (\texttt{DEPTH\_ANYTHING\_V3}\cite{depthanything3}, \texttt{MV-DUSt3R}\cite{tang2025mv}, \texttt{VGGT}\cite{wang2025vggt}, \texttt{Robust VGGT}\cite{vggt_robust}, \texttt{FAST3R}\cite{yang2025fast3r}) that process multiple views simultaneously in a single forward pass. This modular design enables flexible integration of diverse 3D reconstruction techniques while maintaining a consistent API across different model architectures.
+The module supports both pairwise models (\texttt{DUSt3R}\cite{wang2023dust3r}, \texttt{MASt3R}\cite{leroy2024grounding}) that are feed-forward per pair and then run global alignment, as well as multi-view models (\texttt{DEPTH\_ANYTHING\_V3}\cite{depthanything3}, \texttt{MV-DUSt3R}\cite{tang2025mv}, \texttt{VGGT}\cite{wang2025vggt}, \texttt{Robust VGGT}\cite{vggt_robust}, \texttt{FAST3R}\cite{yang2025fast3r}) that process multiple views simultaneously in a single forward pass. \texttt{SOLV3R}\cite{kwak2026solv3r} is a multi-view solver: it keeps one state per view and refines all states with the same looped Transformer block at every call, so a solve can be continued, extended with new views, or partly held fixed. This modular design enables flexible integration of diverse 3D reconstruction techniques while maintaining a consistent API across different model architectures.
+
+\paragraph{Sessions.} \texttt{reconstruct()} is stateless: it reconstructs a fixed set of images. For views that arrive over time, such as the keyframes of a SLAM run, \texttt{create\_session()} returns a \texttt{SceneFromViewsSession} that keeps one reconstruction up to date. Views are added with \texttt{add\_views()} and keep stable identifiers; \texttt{result()} returns the current estimate of every view, the views changed by the last update, and the pose of each view when it was first estimated. In the \textit{incremental} mode every view is kept and every estimate can change; in the \textit{streaming} mode the first views anchor the solve, the latest ones are refined, and the views that leave a bounded window keep their last estimate, so memory and time per update stay bounded. All estimates of a session are expressed in the frame and scale of its first estimate: feed-forward models answer each run in their own gauge, so each update is aligned to the previous estimates with a similarity transform (rotation from the chordal mean over the overlapping views, scale from the median depth ratio). Every model gets a generic session, which re-runs \texttt{reconstruct()} on the buffered views or on a sliding window; \texttt{SceneFromViewsSolv3r} extends its solve natively, appending new views to the ongoing solve (incremental) or using SOLV3R's streaming solver with anchors, a strided memory of held frames, and a refined recent window (streaming).
+
+The package and the factory import the model implementations lazily: importing \texttt{pyslam.scene\_from\_views} or the factory loads no model package, and only the selected model is imported when it is constructed.
 
 %\clearpage
 \FloatBarrier
 
 
 \hypertarget{supported-components-and-models}{%
-\section{Supported components and
-models}\label{supported-components-and-models}}
+\section{Supported Components and
+Models}\label{supported-components-and-models}}
 
 \hypertarget{supported-local-features}{%
-\subsection{Supported local
-features}\label{supported-local-features}}
+\subsection{Supported Local
+Features}\label{supported-local-features}}
 
 \begin{figure}[!t]
 \begin{center}
@@ -852,40 +858,14 @@ The following feature \textbf{descriptors} are supported:
 
 For more information, refer to \href{https://github.com/luigifreda/pyslam/blob/master/pyslam/local_features/feature_types.py}{pyslam/local\_features/feature\_types.py}
 file. Some of the local features consist of a \emph{joint
-detector-descriptor}. You can start playing with the supported local
-features by taking a look at \texttt{examples/cv/example\_feature\_manager.py}
-and \texttt{main\_feature\_matching.py}.
-
-In both the scripts \texttt{main\_vo.py} and \texttt{main\_slam.py}, you
-can create your preferred detector-descritor configuration and feed it
-to the function \texttt{feature\_tracker\_factory()}. Some ready-to-use
-configurations are already available in the file
-\href{https://github.com/luigifreda/pyslam/blob/master/pyslam/local_features/feature_tracker_configs.py}{pyslam/local\_features/feature\_tracker.configs.py}
-
-The function \texttt{feature\_tracker\_factory()} can be found in the
-file \texttt{pyslam/local\_features/feature\_tracker.py}. Take a look at the
-file \texttt{pyslam/local\_features/feature\_manager.py} for further details.
+detector-descriptor}.
 
 \textbf{N.B.}: You just need a \emph{single} python environment to be
 able to work with all the
 \protect\hyperlink{supported-local-features}{supported local features}!
 
-\subsection{Visual-model runtime, installation and validation}\label{visual-model-runtime}
-
-The visual models listed in this section are described by the catalog of Sect.~\ref{visual-model-catalog}. The generated catalog table, with dependency groups and licenses, and all the commands below are in \texttt{docs/visual\_features.md}.
-
-\paragraph{Runtime.} The feature manager and feature matcher import learned and vendor wrappers (and kornia, LightGlue, XFeat, TensorFlow) only when the selected configuration constructs them; OpenCV and ORB2 features are always available. Compared with importing every wrapper eagerly, importing the feature stack takes about 0.3\,s instead of 4\,s, and benchmark process startup about 1.4\,s instead of 7.3\,s, with half the peak memory; outputs are bit-identical for the deterministic presets. On Linux, \texttt{pyslam/config.py} also sets glibc's heap trim and mmap thresholds, so that per-frame image buffers are reused instead of being returned to the kernel and page-faulted back on every frame (about 17k faults per SIFT call at 640$\times$480 with glibc defaults); \texttt{PYSLAM\_MALLOC\_TUNING=0} restores the defaults. Torch-based learned detectors run inference on one long-lived thread each. Stereo frames are extracted on threads created per frame, and PyTorch rebuilds its per-thread CUDA/cuDNN state on every call from a new thread: at KITTI resolution, ALIKED would take 45\,ms instead of 20\,ms per image and DeDoDe 2.8\,s instead of 175\,ms. With the persistent thread, the outputs are unchanged and the KITTI stereo median tracking time with ALIKED is 90\,ms per frame instead of 197\,ms.
-
-\paragraph{Optional accelerations.} Three accelerations are opt-in and off by default. They are enabled with environment variables, or the matching fields in \texttt{pyslam/config\_parameters.py}, and can change matches slightly; those differences are accepted when the option is on. \texttt{PYSLAM\_GPU\_NN\_MATCHER=1} matches float L2 descriptors on the GPU with the same one-to-one ratio test as the C++ path (about 5--10$\times$ faster per pair). Rare near-ties can flip, and FLANN's approximate search becomes exact. It applies to the Python \texttt{FeatureMatcher} only. \texttt{PYSLAM\_LIGHTGLUE\_BATCHED=1} matches one keyframe against every candidate of \texttt{compute\_frame\_matches} in one forward. On the measured GPU it was 10--20\% slower than per-pair matching, and one of twelve test pairs differed by a single match. \texttt{PYSLAM\_TORCH\_COMPILE=1} compiles SuperPoint, XFeat, ALIKED and LightGlue (\texttt{PYSLAM\_TORCH\_COMPILE\_BACKEND} is \texttt{inductor} or \texttt{tensorrt}). Extraction stays within $\pm$5\%, the first call spends several seconds compiling, and keypoint order can change. The TensorRT backend needs \texttt{torch\_tensorrt}, which pySLAM does not install, and any failure falls back to eager mode. Set \texttt{TORCHINDUCTOR\_COMPILE\_THREADS=1} so that the inductor workers stay within memory.
-
-\paragraph{Installing models.} Classic features need no installation beyond the standard build, and most learned integrations are installed by the standard install scripts. Models integrated through pinned sources (DeDoDe, RDD, RoMa, tiny-RoMa, SALAD, BoQ, MegaLoc, and the LoFTR weights) are prefetched with \texttt{./scripts/install\_visual\_model.sh}, or downloaded on first use. Installing a model constructs it once on the CPU, which fetches the pinned source snapshot and all its checkpoints into the standard caches, and then verifies every registered SHA-256 checksum. No package is installed and no pin changes; afterwards, the models also run offline (\texttt{PYSLAM\_OFFLINE=1}).
-
-\paragraph{Validation.} Inventory and benchmark scripts capture source and patch provenance, enum and \texttt{FeatureInfo} compatibility, median/p95 pair timings, and numerical output fixtures, and a comparison script acts as a regression gate on time, memory, and match counts. Missing measurements remain explicit: synthetic pair inliers do not replace sequence ATE, and a CPU baseline does not certify GPU performance. Map benchmarks isolate map operations from feature extraction; cross-backend speed ratios are advisory by default, with optional same-backend baseline regression checks. New methods and changes of runtime defaults require output equivalence, a license review, and completed performance gates.
-
-\paragraph{Licenses.} The catalog records the license of each model's upstream code and weights, with the license files in \texttt{thirdparty/} as evidence, and the generated table in \texttt{docs/visual\_features.md} reports it. Licenses should be checked before any commercial use or redistribution: SuperPoint, R2D2, LF-Net, and MASt3R are restricted to non-commercial or research use; ContextDesc, SOSNet, and the L2-Net weights come from repositories without a license; and SURF is a patented algorithm. SuperPoint's terms also apply when it is paired with LightGlue.
-
 \hypertarget{supported-matchers}{%
-\subsection{Supported matchers}\label{supported-matchers}}
+\subsection{Supported Matchers}\label{supported-matchers}}
 
 \begin{itemize}
     \item \texttt{BF}: Brute force matcher on descriptors (with KNN).
@@ -901,9 +881,9 @@ See the file \texttt{pyslam/local\_features/feature\_matcher.py} for further
 details.
 
 \hypertarget{supported-global-descriptors-and-local-descriptor-aggregation-methods}{%
-\subsection{Supported global descriptors and local descriptor
-aggregation
-methods}\label{supported-global-descriptors-and-local-descriptor-aggregation-methods}}
+\subsection{Supported Global Descriptors and Local Descriptor
+Aggregation
+Methods}\label{supported-global-descriptors-and-local-descriptor-aggregation-methods}}
 
 \hypertarget{local-descriptor-aggregation-methods}{%
 \subparagraph{Local descriptor aggregation
@@ -954,8 +934,8 @@ descriptors. See the file \href{https://github.com/luigifreda/pyslam/blob/master
 for further details.
 
 \hypertarget{supported-depth-prediction-models}{%
-\subsection{Supported depth prediction
-models}\label{supported-depth-prediction-models}}
+\subsection{Supported Depth Prediction
+Models}\label{supported-depth-prediction-models}}
 
 Both monocular and stereo depth prediction models are available. SGBM
 algorithm has been included as a classic reference approach.
@@ -968,7 +948,11 @@ algorithm has been included as a classic reference approach.
 \item
   \href{https://arxiv.org/abs/2410.02073}{Depth-Pro} (Monocular) \cite{depthpro2023}
 \item
+  \href{https://arxiv.org/abs/2611.26603}{Depth Pro 2} (Monocular, optionally temporally consistent over video) \cite{depthpro2_2026}. Its weights are licensed for non-commercial research only.
+\item
   \href{https://arxiv.org/abs/2406.09414}{DepthAnythingV2} (Monocular) \cite{depthanythingv2_2024}
+\item
+  \href{https://arxiv.org/abs/2511.10647}{DepthAnythingV3} (Monocular) \cite{depthanything3}
 \item
   \href{https://arxiv.org/abs/2109.07547}{RAFT-Stereo} (Stereo) \cite{teed2021raft}
 \item
@@ -980,8 +964,8 @@ algorithm has been included as a classic reference approach.
 \end{itemize}
 
 \hypertarget{supported-volumetric-mapping-methods}{%
-\subsection{Supported volumetric mapping
-methods}\label{supported-volumetric-mapping-methods}}
+\subsection{Supported Volumetric Mapping
+Methods}\label{supported-volumetric-mapping-methods}}
 
 \begin{itemize}
 \tightlist
@@ -1003,8 +987,8 @@ methods}\label{supported-volumetric-mapping-methods}}
 \end{itemize}
 
 \hypertarget{supported-semantic-segmentation-methods}{%
-\subsection{Supported semantic segmentation
-methods}\label{supported-semantic-segmentation-methods}}
+\subsection{Supported Semantic Segmentation
+Methods}\label{supported-semantic-segmentation-methods}}
 
 \begin{itemize}
 \tightlist
@@ -1027,9 +1011,9 @@ methods}\label{supported-semantic-segmentation-methods}}
 between high accuracy and inference speed.
 \end{itemize}
 \hypertarget{supported-models-for-feed-forward-inference-of-3d-scenes-from-multiple-images}{%
-\subsubsection{Supported models for feed-forward inference of 3D scenes
-from multiple
-images}\label{supported-models-for-feed-forward-inference-of-3d-scenes-from-multiple-images}}
+\subsection{Supported Models for Feed-Forward Inference of 3D Scenes
+from Multiple
+Images}\label{supported-models-for-feed-forward-inference-of-3d-scenes-from-multiple-images}}
 
 \begin{itemize}
 \tightlist
@@ -1054,10 +1038,17 @@ images}\label{supported-models-for-feed-forward-inference-of-3d-scenes-from-mult
   Transformers
 \item
   \href{https://arxiv.org/abs/2501.13928}{Fast3R}\cite{yang2025fast3r}: Fast3R: Towards 3D Reconstruction of 1000+ Images in One Forward Pass
+\item
+  \href{https://arxiv.org/abs/2611.02857}{SOLV3R}\cite{kwak2026solv3r}: 3D Looped Transformer as a Multi-view Solver
 \end{itemize}
 
 See \href{https://github.com/luigifreda/pyslam/blob/master/pyslam/scene_from_views/README.md}{here} for further details about
 \texttt{SceneFromViews} architecture.
+
+\hypertarget{model-licenses}{%
+\subsection{Model Licenses}\label{model-licenses}}
+
+The visual model catalog (Sect.~\ref{visual-model-catalog}) records the license of the upstream code and weights of each model. Licenses should be checked before any commercial use or redistribution: some of the models above, including SuperPoint, R2D2, LF-Net, MASt3R, and Depth Pro~2, are restricted to non-commercial or research use. Appendix~\ref{visual-model-licenses} gives the details.
 
 %\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
 
@@ -1067,7 +1058,7 @@ See \href{https://github.com/luigifreda/pyslam/blob/master/pyslam/scene_from_vie
 This section describes the tools pySLAM provides for evaluating SLAM configurations, reports results obtained with them on the TUM, EuRoC, and KITTI benchmarks, and presents the automated test suite and an initial validation of the camera models on TUM-VI.
 
 \hypertarget{run-a-slam-evaluation}{%
-\subsection{Run a SLAM evaluation}\label{run-a-slam-evaluation}}
+\subsection{Running a SLAM Evaluation}\label{run-a-slam-evaluation}}
 
 The \texttt{main\_slam\_evaluation.py} script enables automated SLAM
 evaluation by executing \texttt{main\_slam.py} across a collection of
@@ -1081,7 +1072,9 @@ LaTeX, and HTML formats, that includes comparison tables summarizing the
 \emph{Absolute Trajectory Error} (ATE), the maximum deviation from the
 ground truth trajectory and other metrics.
 
-Evaluation results are presented in the following subsections. For convenience, they are also available at this \href{https://github.com/luigifreda/pyslam/blob/master/docs/evaluations/evaluations.md}{link}. The evaluation uses commit \textit{f7c9a13} with the following presets: \texttt{baseline}, \texttt{root\_sift}, and \texttt{superpoint}, which correspond to local feature extractors \texttt{ORB2}, \texttt{root\_SIFT}, and \texttt{SuperPoint}, respectively. 
+Evaluation results are presented in the following subsections. For convenience, they are also available at this \href{https://github.com/luigifreda/pyslam/blob/master/docs/evaluations/evaluations.md}{link}. The evaluation uses commit \textit{f7c9a13} with the following presets: \texttt{baseline}, \texttt{root\_sift}, and \texttt{superpoint}, which correspond to local feature extractors \texttt{ORB2}, \texttt{root\_SIFT}, and \texttt{SuperPoint}, respectively.
+
+pySLAM saves both the \textit{online} and the \textit{final} trajectory estimates (Appendix~\ref{trajectory-saving}), whereas ORB-SLAM3 saves only the final ones, recorded after the whole dataset has been processed. This \href{https://github.com/anathonic/Trajectory-Comparison-ORB-SLAM3-pySLAM/blob/main/trajectories_comparison.ipynb}{notebook} compares the online trajectory of pySLAM with the final trajectory of ORB-SLAM3. In the GUI, the \texttt{Draw\ Ground\ Truth} button (Appendix~\ref{slam-gui}) plots the history of the Absolute Trajectory Error, so that both online and final errors can be followed up to the current time.
 
 
 \hypertarget{tum-evaluation}{%
@@ -1370,33 +1363,14 @@ Best (Average) Metric & 0.004 &  &  \\
 \bigskip
 
 
-\hypertarget{pyslam-performances-and-comparative-evaluations}{%
-\subsection{pySLAM performances and comparative
-evaluations}\label{pyslam-performances-and-comparative-evaluations}}
-
-For a comparative evaluation of the ``\textit{online}'' trajectory
-estimated by pySLAM versus the ``\textit{final}'' trajectory estimated
-by ORB-SLAM3, check out this nice
-\href{https://github.com/anathonic/Trajectory-Comparison-ORB-SLAM3-pySLAM/blob/main/trajectories_comparison.ipynb}{notebook}.
-For more details about ``online'' and ``final''
-trajectories, refer to Section~\ref{trajectory-saving}.
-
-\textbf{Note}: Unlike ORB-SLAM3, which only saves the final pose
-estimates (recorded after the entire dataset has been processed), pySLAM
-saves both online and final pose estimates. For details on how to save
-trajectories in pySLAM, refer to this
-\protect\hyperlink{trajectory-saving}{section}. When you click the
-\texttt{Draw\ Ground\ Truth} button in the GUI (see
-\protect\hyperlink{slam-gui}{here}), you can visualize the
-\emph{Absolute Trajectory Error} (ATE or \emph{RMSE}) history and
-evaluate both online and final errors up to the current time.
-
 \hypertarget{testing}{%
 \subsection{Automated Testing}\label{testing}}
 
 Reproducibility also depends on detecting regressions as the framework evolves. The repository therefore separates the automated test suite (folder \texttt{tests}) from the usage examples (folder \texttt{examples}). The suite comprises Python unit tests run with \texttt{pytest}, C++ unit tests of the sparse core, Python tests of the C++ core and its bindings, and headless checks of the C++ extension modules. A single launcher, \texttt{tests/run\_all.sh}, runs all of them in sequence and reports the failing steps. Several tests reproduce past defects, such as crashes in local mapping and relocalization or inconsistent loop-detector database indices, so that they cannot reappear unnoticed. The direct-SLAM pipeline has its own synthetic C++ tests: one executable covers photometric and geometric motion, stereo and RGB-D scale, native-rig BA, outlier rejection, fixed gauges, bounded windows, failure and recovery, the depth-filter update against a transcription of SVO's seed update, and monocular two-view initialization, while a second one unit-tests the shared building blocks (image samplers and pyramids, occupancy masks, live-point measurement, map bookkeeping, and the tracker hooks). Python tests check the binding, the monocular semi-direct path, and the loop-closing bridge.
 
 Changes that affect the camera models are additionally checked end to end. A replay harness processes a dataset sequence deterministically (ORB2 features, synchronous local mapping, and no loop closure unless requested) and records tracking states, per-frame timings, keyframe and map-point counts, and the absolute trajectory error, with Sim(3) alignment for monocular runs and SE(3) alignment for metric sensors. A comparison script replays the same sequences with a baseline checkout and with the current one, alternating their order, and fails if the median paired frame-time ratio exceeds $1.20$, if any pair loses more than two percentage points of tracking or ground-truth coverage, or if the trajectory error grows by more than the larger of $20\%$ and $0.02$\,m.
+
+The visual models (Sect.~\ref{visual-model-catalog}) have their own checks. Inventory and benchmark scripts capture source and patch provenance, enum and \texttt{FeatureInfo} compatibility, median/p95 pair timings, and numerical output fixtures, and a comparison script acts as a regression gate on time, memory, and match counts. Missing measurements remain explicit: synthetic pair inliers do not replace sequence ATE, and a CPU baseline does not certify GPU performance. Map benchmarks isolate map operations from feature extraction; cross-backend speed ratios are advisory by default, with optional same-backend baseline regression checks. New methods and changes of runtime defaults require output equivalence, a license review, and completed performance gates.
 
 \hypertarget{camera-model-validation}{%
 \subsection{Camera Models on TUM-VI}\label{camera-model-validation}}
@@ -1430,7 +1404,7 @@ These are exploratory measurements on a short segment, not a controlled benchmar
 
 This document presented pySLAM, an open-source framework for visual SLAM that combines a sparse SLAM core, available in both Python and C++, and a C++ direct and semi-direct SLAM pipeline with interchangeable local features, loop detectors, depth estimators, semantic segmentation models, volumetric integrators, and feed-forward multi-view reconstruction models. A unified dataset interface, automated evaluation scripts, and a regression test suite make it possible to compare these components within a complete pipeline and across more than fifteen dataset types. The framework is intended as a research and teaching platform rather than a real-time system.
 
-Several directions remain open. Inertial and LiDAR measurements are not yet integrated. The direct-SLAM pipeline still lacks a photometric bundle adjustment, and its monocular Sim(3) loop closing and its RGB-D and monocular tracking need a full evaluation on standard benchmarks. Object-level mapping is under development. For the camera models, wide fields of view beyond $180^\circ$ still need to be validated in initialization and Sim(3) estimation, and the native fisheye pipeline needs a full-sequence evaluation on TUM-VI and other fisheye datasets.
+Several directions remain open. Inertial and LiDAR measurements are not yet integrated. Object-level mapping is under development. For the camera models, wide fields of view beyond $180^\circ$ still need to be validated in initialization and Sim(3) estimation, and the native fisheye pipeline needs a full-sequence evaluation on TUM-VI and other fisheye datasets.
 
 %\hypertarget{Comparison pySLAM vs ORB-SLAM3}{%
 %\section{Comparison pySLAM vs ORB-SLAM3}\label{comparison-pySLAM-ORBSLAM3}}
@@ -1696,9 +1670,18 @@ matcher}) and get a taste of the different available local features, run \\
 
 In any of the above scripts, you can choose any detector/descriptor
 among \emph{ORB}, \emph{SIFT}, \emph{SURF}, \emph{BRISK}, \emph{AKAZE},
-\emph{SuperPoint}, etc. (see the section
-\emph{\protect\hyperlink{supported-local-features}{Supported Local
-Features}} below for further information).
+\emph{SuperPoint}, etc. (see Sect.~\ref{supported-local-features} for the
+complete list).
+
+In both the scripts \texttt{main\_vo.py} and \texttt{main\_slam.py}, you
+can create your preferred detector-descriptor configuration and feed it
+to the function \texttt{feature\_tracker\_factory()}. Some ready-to-use
+configurations are already available in the file
+\href{https://github.com/luigifreda/pyslam/blob/master/pyslam/local_features/feature_tracker_configs.py}{pyslam/local\_features/feature\_tracker\_configs.py}.
+
+The function \texttt{feature\_tracker\_factory()} can be found in the
+file \texttt{pyslam/local\_features/feature\_tracker.py}. Take a look at the
+file \texttt{pyslam/local\_features/feature\_manager.py} for further details.
 
 Some basic examples are available in the subfolder
 \texttt{examples/cv}. In particular, as for feature
@@ -1998,14 +1981,21 @@ front-end (to emulate an RGBD sensor).
 \item Depth inference may be
 very slow (for instance, with DepthPro it takes \textasciitilde{}1s per
 image on a typical machine). Therefore, the resulting volumetric reconstruction
-pipeline may be very slow.
+pipeline may be very slow. Depth Pro 2 is much faster (see below).
 \end{itemize}
 
 Refer to the file
 \texttt{pyslam/depth\_estimation/depth\_estimator\_factory.py} for further
 details. Both stereo and monocular prediction approaches are supported.
 You can test depth prediction/estimation by using the script
-\texttt{main\_depth\_prediction.py}.
+\texttt{main\_depth\_prediction.py}. The factory imports the wrapper of the selected estimator (and its thirdparty package) only when it is constructed, so a missing optional integration raises a \texttt{DepthEstimatorUnavailable} error only when it is selected.
+
+\paragraph{Depth Pro 2.} \texttt{DEPTH\_PRO\_2} (Depth Pro 2\cite{depthpro2_2026}) predicts metric depth at the full input resolution. Its weights are downloaded on first use and are licensed for non-commercial research only. It is configured in \texttt{pyslam/config\_parameters.py}:
+\begin{itemize}
+\item \texttt{kDepthPro2ModelName}: \texttt{depthpro2-s} (24M parameters), \texttt{depthpro2-b} (97M, default), \texttt{depthpro2-l} (334M) or \texttt{depthpro2-h} (872M). The S model is fast but noticeably less accurate on single images.
+\item \texttt{kDepthPro2Streaming}: when enabled, each frame also attends the previous \texttt{kDepthPro2StreamingWindow}$-1$ frames, which gives temporally consistent depth. Enable it only when the estimator receives every frame in order (front-end, \texttt{main\_depth\_prediction.py}), not in the back-end volumetric integration, which only sees keyframes.
+\end{itemize}
+When a camera is given, its $f_x$ (scaled to the image width) is used as the focal length. Otherwise the model estimates it per image, and the metric scale varies more from frame to frame. Sky and other infinitely far pixels get depth 0 (invalid). On a TUM fr3 sequence, \texttt{depthpro2-b} takes \textasciitilde{}40\,ms per $640\times480$ frame on a laptop RTX A3000 GPU (\textasciitilde{}65\,ms with streaming; DepthPro: \textasciitilde{}1\,s) and is slightly more accurate than DepthPro. Streaming reduces its frame-to-frame scale flicker about 3.5 times. An example is in \texttt{examples/depth\_estimation/example\_depth\_pro\_2.py}.
 
 %\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
 
@@ -2311,7 +2301,11 @@ maintaining model-specific optimizations. See the main script
   Feed-forward multi-view reconstruction (poses + fused 3D geometry
   directly from images): \texttt{SceneFromViewsDust3r},
   \texttt{SceneFromViewsMast3r}, \texttt{SceneFromViewsMvdust3r},
-  \texttt{SceneFromViewsVggt}, \texttt{SceneFromViewsVggtRobust}, \texttt{SceneFromViewsFast3r}.
+  \texttt{SceneFromViewsVggt}, \texttt{SceneFromViewsVggtRobust}, \texttt{SceneFromViewsFast3r}, \texttt{SceneFromViewsSolv3r}.
+\item
+  Views added over time: \texttt{create\_session("incremental")} or
+  \texttt{create\_session("streaming")} on any reconstructor
+  (native in \texttt{SceneFromViewsSolv3r}, generic for the other models)
 \item
   Single-view depth-first pipeline with optional poses/intrinsics:
   \texttt{SceneFromViewsDepthAnythingV3}
@@ -2330,7 +2324,8 @@ take two images at a time. They are feed-forward per pair; multi-view
 reconstruction is then obtained by global alignment / optimization over
 all pairwise pointmaps. \texttt{MV-DUSt3R}, \texttt{VGGT}, and
 \texttt{Fast3R} are multi-view models that process all images
-simultaneously in a single forward pass.
+simultaneously in a single forward pass. \texttt{SOLV3R} is a multi-view
+solver that refines one state per view over a number of solver calls.
 
 All models return standardized \texttt{SceneFromViewsResult} output
 containing point clouds, meshes, camera poses, depth maps, and
@@ -2750,6 +2745,28 @@ If you want to \textbf{use your camera}, you have to:
 \item Configure the \texttt{VIDEO\_DATASET} section of \texttt{config.yaml} in order to point to your recorded video.
 \end{itemize}
 
+
+\clearpage
+\hypertarget{visual-models-appendix}{%
+\section{Visual Models: Installation and Runtime Options}\label{visual-models-appendix}}
+
+The visual models of Sect.~\ref{supported-components-and-models} are described by the catalog of Sect.~\ref{visual-model-catalog}. The generated catalog table, with dependency groups and licenses, and all the commands below are in \texttt{docs/visual\_features.md}.
+
+\subsection{Installing Models}\label{visual-model-install}
+
+Classic features need no installation beyond the standard build, and most learned integrations are installed by the standard install scripts. Models integrated through pinned sources (DeDoDe, RDD, RoMa, tiny-RoMa, SALAD, BoQ, MegaLoc, and the LoFTR weights) are prefetched with \texttt{./scripts/install\_visual\_model.sh}, or downloaded on first use. Installing a model constructs it once on the CPU, which fetches the pinned source snapshot and all its checkpoints into the standard caches, and then verifies every registered SHA-256 checksum. No package is installed and no pin changes; afterwards, the models also run offline (\texttt{PYSLAM\_OFFLINE=1}).
+
+\subsection{Runtime}\label{visual-model-runtime}
+
+The feature manager and feature matcher import learned and vendor wrappers (and kornia, LightGlue, XFeat, TensorFlow) only when the selected configuration constructs them; OpenCV and ORB2 features are always available. Compared with importing every wrapper eagerly, importing the feature stack takes about 0.3\,s instead of 4\,s, and benchmark process startup about 1.4\,s instead of 7.3\,s, with half the peak memory; outputs are bit-identical for the deterministic presets. On Linux, \texttt{pyslam/config.py} also sets glibc's heap trim and mmap thresholds, so that per-frame image buffers are reused instead of being returned to the kernel and page-faulted back on every frame (about 17k faults per SIFT call at 640$\times$480 with glibc defaults); \texttt{PYSLAM\_MALLOC\_TUNING=0} restores the defaults. Torch-based learned detectors run inference on one long-lived thread each. Stereo frames are extracted on threads created per frame, and PyTorch rebuilds its per-thread CUDA/cuDNN state on every call from a new thread: at KITTI resolution, ALIKED would take 45\,ms instead of 20\,ms per image and DeDoDe 2.8\,s instead of 175\,ms. With the persistent thread, the outputs are unchanged and the KITTI stereo median tracking time with ALIKED is 90\,ms per frame instead of 197\,ms.
+
+\subsection{Optional Accelerations}\label{visual-model-accelerations}
+
+Three accelerations are opt-in and off by default. They are enabled with environment variables, or the matching fields in \texttt{pyslam/config\_parameters.py}, and can change matches slightly; those differences are accepted when the option is on. \texttt{PYSLAM\_GPU\_NN\_MATCHER=1} matches float L2 descriptors on the GPU with the same one-to-one ratio test as the C++ path (about 5--10$\times$ faster per pair). Rare near-ties can flip, and FLANN's approximate search becomes exact. It applies to the Python \texttt{FeatureMatcher} only. \texttt{PYSLAM\_LIGHTGLUE\_BATCHED=1} matches one keyframe against every candidate of \texttt{compute\_frame\_matches} in one forward. On the measured GPU it was 10--20\% slower than per-pair matching, and one of twelve test pairs differed by a single match. \texttt{PYSLAM\_TORCH\_COMPILE=1} compiles SuperPoint, XFeat, ALIKED and LightGlue (\texttt{PYSLAM\_TORCH\_COMPILE\_BACKEND} is \texttt{inductor} or \texttt{tensorrt}). Extraction stays within $\pm$5\%, the first call spends several seconds compiling, and keypoint order can change. The TensorRT backend needs \texttt{torch\_tensorrt}, which pySLAM does not install, and any failure falls back to eager mode. Set \texttt{TORCHINDUCTOR\_COMPILE\_THREADS=1} so that the inductor workers stay within memory.
+
+\subsection{Licenses}\label{visual-model-licenses}
+
+The catalog records the license of each model's upstream code and weights, with the license files in \texttt{thirdparty/} as evidence, and the generated table in \texttt{docs/visual\_features.md} reports it. Licenses should be checked before any commercial use or redistribution: SuperPoint, R2D2, LF-Net, and MASt3R are restricted to non-commercial or research use; ContextDesc, SOSNet, and the L2-Net weights come from repositories without a license; and SURF is a patented algorithm. SuperPoint's terms also apply when it is paired with LightGlue.
 
 
 \end{document}

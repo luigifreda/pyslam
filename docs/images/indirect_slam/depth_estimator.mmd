@@ -9,9 +9,12 @@ graph LR;
     classDef dependencies fill:#F1F1F1,stroke:#888888,stroke-width:1.5px;
     classDef component fill:#FFFFFF,stroke:#6EACDA,stroke-width:1px;  
 
-    %% depth_estimator_factory
+    %% depth_estimator_factory (it imports the wrapper of the selected type only when constructing it)
+    depth_estimator_factory["depth_estimator_factory<br/>(lazy imports)"];
     depth_estimator_factory -->|"`_depth_estimator_type_`"| DEPTH_ANYTHING_V2;
+    depth_estimator_factory -->|"`_depth_estimator_type_`"| DEPTH_ANYTHING_V3;
     depth_estimator_factory -->|"`_depth_estimator_type_`"| DEPTH_PRO;
+    depth_estimator_factory -->|"`_depth_estimator_type_`"| DEPTH_PRO_2;
     depth_estimator_factory -->|"`_depth_estimator_type_`"| DEPTH_SGBM;
     depth_estimator_factory -->|"`_depth_estimator_type_`"| DEPTH_RAFT_STEREO;
     depth_estimator_factory -->|"`_depth_estimator_type_`"| DEPTH_CRESTEREO_MEGENGINE;    
@@ -21,7 +24,9 @@ graph LR;
 
     %% DepthEstimator types (final classes)
     DEPTH_ANYTHING_V2 -->|"`_creates_`"| DepthEstimatorDepthAnythingV2;
+    DEPTH_ANYTHING_V3 -->|"`_creates_`"| DepthEstimatorDepthAnythingV3;
     DEPTH_PRO -->|"`_creates_`"| DepthEstimatorDepthPro;
+    DEPTH_PRO_2 -->|"`_creates_`"| DepthEstimatorDepthPro2;
     DEPTH_SGBM -->|"`_creates_`"| DepthEstimatorSgbm;
     DEPTH_RAFT_STEREO -->|"`_creates_`"| DepthEstimatorRaftStereo;
     DEPTH_CRESTEREO_MEGENGINE -->|"`_creates_`"| DepthEstimatorCrestereoMegengine;  
@@ -35,7 +40,9 @@ graph LR;
     DepthEstimator -->|"`_has-a_`"| model        
 
     DepthEstimatorDepthAnythingV2 -->|"`_is-a_`"| DepthEstimator;
+    DepthEstimatorDepthAnythingV3 -->|"`_is-a_`"| DepthEstimator;
     DepthEstimatorDepthPro -->|"`_is-a_`"| DepthEstimator;
+    DepthEstimatorDepthPro2 -->|"`_is-a_`"| DepthEstimator;
     DepthEstimatorSgbm -->|"`_is-a_`"| DepthEstimator;
     DepthEstimatorRaftStereo -->|"`_is-a_`"| DepthEstimator;
     DepthEstimatorCrestereoMegengine -->|"`_is-a_`"| DepthEstimator;
@@ -49,7 +56,9 @@ graph LR;
     class depth_estimator_factory factory;
 
     class DEPTH_ANYTHING_V2 estimator_type;
+    class DEPTH_ANYTHING_V3 estimator_type;
     class DEPTH_PRO estimator_type;
+    class DEPTH_PRO_2 estimator_type;
     class DEPTH_SGBM estimator_type;
     class DEPTH_RAFT_STEREO estimator_type;
     class DEPTH_CRESTEREO_MEGENGINE estimator_type;            
@@ -62,7 +71,9 @@ graph LR;
     class DepthEstimator baseEstimator;
     
     class DepthEstimatorDepthAnythingV2 depthEstimator;
+    class DepthEstimatorDepthAnythingV3 depthEstimator;
     class DepthEstimatorDepthPro depthEstimator;
+    class DepthEstimatorDepthPro2 depthEstimator;
     class DepthEstimatorSgbm depthEstimator;
     class DepthEstimatorRaftStereo depthEstimator;
     class DepthEstimatorCrestereoMegengine depthEstimator;

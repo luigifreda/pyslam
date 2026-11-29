@@ -49,6 +49,9 @@ fi
 if [ -d "thirdparty/ml_depth_pro" ]; then
     rm -Rf thirdparty/ml_depth_pro
 fi 
+if [ -d "thirdparty/ml_depth_pro_2" ]; then
+    rm -Rf thirdparty/ml_depth_pro_2
+fi
 if [ -d "thirdparty/depth_anything_v2" ]; then
     rm -Rf thirdparty/depth_anything_v2
 fi
@@ -153,6 +156,10 @@ fi
 
 if [ -d "thirdparty/vggt_robust" ]; then
     rm -rf thirdparty/vggt_robust
+fi
+
+if [ -d "thirdparty/solv3r" ]; then
+    rm -rf thirdparty/solv3r
 fi
 
 if [ -d "thirdparty/detectron2" ]; then

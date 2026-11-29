@@ -52,6 +52,13 @@ struct DirectSlamParams {
     int grid_rows = 5;
     // FAST intensity difference. Lower values accept weaker corners.
     int fast_threshold = 10;
+    // Grid FAST budget distribution: quota (fixed per-cell quota), water_fill (unused
+    // cell budget goes to textured cells) or quadtree (ORB-SLAM-style adaptive spacing).
+    std::string grid_distribution = "quota";
+    // Run FAST on each cell padded by 4 px so corners on inner cell edges are not missed.
+    bool grid_pad_cells = false;
+    // Minimum distance between grid FAST corners, in pixels (0 disables it).
+    double grid_min_distance = 0.0;
     // Keep only FAST corners stronger than their radius-3 neighbors.
     bool fast_nonmax_suppression = true;
     // Refine grid FAST corners with cornerSubPix. Ignored by GFTT, which is already subpixel.
@@ -99,6 +106,15 @@ struct DirectSlamParams {
     // Cap on immature seeds, and on epipolar searches (re-acquiring lost seed tracks) per accepted frame.
     int max_seeds = 400;
     int max_seed_updates = 100;
+    // Start each seed's frame-to-frame LK search where the current pose predicts it, instead of
+    // at its previous pixel. Rotation-dominant motion (turns) shifts every seed by tens of pixels.
+    bool seed_lk_motion_prior = false;
+    // Insert a keyframe once the camera has rotated this many degrees since the latest one
+    // (0 disables). Every frame is aligned to the latest keyframe image, which goes stale in turns.
+    double keyframe_max_rotation_deg = 0.0;
+    // Insert a keyframe once the camera has moved this fraction of the median live-point depth
+    // since the latest one (0 disables; SVO uses about 0.12). Scale-free, so it suits monocular.
+    double keyframe_max_translation_ratio = 0.0;
     // Monocular two-view initialization: median corner displacement (px) from the reference
     // frame before the essential matrix is tried. The map scale puts the median scene depth at
     // sqrt(seed_min_depth * seed_max_depth).

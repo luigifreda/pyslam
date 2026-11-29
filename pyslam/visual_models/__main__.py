@@ -164,7 +164,7 @@ def main():
     legacy = sub.add_parser("legacy", help="Weights of legacy integrations (thirdparty/), downloaded on first use: "
                                            "list them, prefetch them or verify their checksums")
     legacy.add_argument("names", nargs="*", help="Artifact names (see --list)")
-    legacy.add_argument("--all", action="store_true", help="Prefetch every legacy artifact (~37 GB)")
+    legacy.add_argument("--all", action="store_true", help="Prefetch every legacy artifact (~43 GB)")
     legacy.add_argument("--list", action="store_true", help="List the artifacts and whether they are present")
     legacy.add_argument("--verify", action="store_true", help="Check the full SHA-256 of the present files")
     prefetch = sub.add_parser("prefetch", help="Explicitly fetch a registered checksum-pinned artifact")

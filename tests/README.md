@@ -29,10 +29,12 @@ There are two pytest passes because `pyslam.slam` binds its classes to one core 
 | `camera/` | Camera models, local-map limits, triangulation, and the trajectory-evaluation and benchmark-guard helpers of `benchmarking/camera/` (C++ core). |
 | `cv/` | Pose estimators and depth from point clouds. |
 | `viz/` | Viewer startup/shutdown, pending queue data on close, and direct-SLAM map/trajectory snapshots. |
-| `scene_from_views/` | Multi-view reconstruction wrappers and scene optimizers (camera-frame depth, view ordering, sparse-optimizer pose initialization, densification subsample, canonical views, temp-dir cleanup), using synthetic scenes and fake models (no weights needed). |
+| `scene_from_views/` | Multi-view reconstruction wrappers and scene optimizers (camera-frame depth, view ordering, sparse-optimizer pose initialization, densification subsample, canonical views, temp-dir cleanup) and sessions for views added over time (generic `BufferedSession` and the SOLV3R wrapper: Sim(3) gauge alignment, streaming window, anchors), using synthetic scenes and fake models (no weights needed). One `gpu`/`slow` test runs the released SOLV3R weights (downloaded on first use) and checks the streaming session against SOLV3R's own `run_stream()`. |
 | `loopclosing/` | Loop detector database, VPR extractors, loop group consistency. |
 | `semantics/` | Semantic fusion methods. |
 | `dataset/`, `dust3r/` | Dataset readers, image prefetching, DUSt3R processing. |
+| `depth_estimation/` | Depth estimator factory (lazy imports, constructor arguments, missing installs) and the Depth Pro 2 wrapper with a fake model. One inference test runs `depthpro2-s` when CUDA and its checkpoint are present (never downloads). |
+| `config/` | YAML loading for `config.yaml` and settings files (exponent-only floats such as `3e-6` load as floats). |
 | `modules/` | Script-style module checks, run directly by `run_all.sh`. |
 
 The C++ sources stay next to their CMake projects (`cpp/core/slam/tests_cpp`, `cpp/core/slam/tests_py`, `cpp/modules/test_opencv_casters`). This folder is the Python suite and the single entry point.

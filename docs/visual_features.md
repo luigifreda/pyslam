@@ -189,12 +189,12 @@ Installing a model constructs it once on the CPU with downloads allowed. This fe
 
 ### Weights of the thirdparty integrations (downloaded on first use)
 
-The installers clone, patch and build the thirdparty integrations (d2net, contextdesc, LF-Net, GeoDesc, DELF, Depth Pro, Depth Anything V2, RAFT-Stereo, CREStereo, MASt3R, MV-DUSt3R, EOV-Seg, Detic) but no longer download their weights (~37 GB in total). A wrapper downloads the weights it needs the first time it is constructed, verifies the SHA-256 of every file against [legacy_weights.json](../pyslam/visual_models/legacy_weights.json) and stores them at the usual `thirdparty/...` paths, so existing installs keep working unchanged. With `PYSLAM_OFFLINE=1` a missing file raises an error instead of downloading.
+The installers clone, patch and build the thirdparty integrations (d2net, contextdesc, LF-Net, GeoDesc, DELF, Depth Pro, Depth Pro 2, Depth Anything V2, RAFT-Stereo, CREStereo, MASt3R, MV-DUSt3R, EOV-Seg, Detic) but no longer download their weights (~43 GB in total). A wrapper downloads the weights it needs the first time it is constructed, verifies the SHA-256 of every file against [legacy_weights.json](../pyslam/visual_models/legacy_weights.json) and stores them at the usual `thirdparty/...` paths, so existing installs keep working unchanged. With `PYSLAM_OFFLINE=1` a missing file raises an error instead of downloading.
 
 ```bash
 ./scripts/install_visual_model.sh --legacy --list           # artifacts, sizes and whether they are present
 ./scripts/install_visual_model.sh --legacy MAST3R DETIC     # prefetch selected artifacts
-./scripts/install_visual_model.sh --legacy --all            # prefetch everything (~37 GB)
+./scripts/install_visual_model.sh --legacy --all            # prefetch everything (~43 GB)
 ./scripts/install_visual_model.sh --legacy --verify         # full SHA-256 check of the present files
 PYSLAM_PREFETCH_MODELS=1 ./install_all.sh                   # prefetch everything at the end of the install
 ```

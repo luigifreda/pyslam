@@ -58,7 +58,7 @@ pip install "fpsample<0.3.0"  # required by f3rm without upgrading pybind11 vers
 pip install --no-deps f3rm
 pip install ftfy regex einops gdown matplotlib tqdm torchtyping
 
-pip install timm==1.0.15
+pip install timm==1.0.31  # Depth Pro 2 (install_thirdparty.sh) needs timm>=1.0.27,<1.1 for its DINOv3 backbones
 
 # Install Ultralytics for YOLO
 pip install "ultralytics>=8.4.8"

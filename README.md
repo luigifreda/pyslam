@@ -1,6 +1,6 @@
 <p align="center"><img src="./images/pyslam-logo.png" height="160"></p>
 
-# pySLAM v2.13.1
+# pySLAM v2.14.0
 
 Author: **[Luigi Freda](https://www.luigifreda.com)**
 
@@ -14,7 +14,7 @@ Author: **[Luigi Freda](https://www.luigifreda.com)**
 - Additional tools for VO (Visual Odometry) and SLAM, with built-in support for both **g2o** and **GTSAM**, along with custom Python bindings for features not available in the original libraries.
 - A modular **sparse-SLAM core**, implemented in **both Python and C++** (with custom pybind11 bindings), allowing users to switch between _high-performance/speed_ and _high-flexibility_ modes. The Python and C++ implementations are interoperable: maps saved by one can be loaded by the other. Further details [here](cpp/core/slam/README.md).
 - A C++ **[direct and semi-direct SLAM](docs/direct_slam.md)** pipeline (`main_slam_direct.py`) with three tracking modes: *KLT* tracks, *hybrid* sparse photometric alignment, and an *SVO*-style **semi-direct** mode with a Bayesian inverse-depth filter. It supports **stereo** and **RGBD** input, plus **monocular** in semi-direct mode, with local bundle adjustment and the same loop closing as the sparse pipeline (with a Sim(3) correction for monocular). Further details [here](docs/direct_slam.md).
-- A modular pipeline for **feed-forward inference of 3D scenes from multiple images**. Supports models like *DUSt3R*, *Mast3r*, *MV-DUSt3R*, *VGGT*, *Robust VGGT*, *DepthFromAnythingV3*, and *Fast3R*. Further details [here](pyslam/scene_from_views/README.md).
+- A modular pipeline for **feed-forward inference of 3D scenes from multiple images**. Supports models like *DUSt3R*, *Mast3r*, *MV-DUSt3R*, *VGGT*, *Robust VGGT*, *DepthFromAnythingV3*, *Fast3R*, and *SOLV3R*, with incremental and streaming sessions for views added over time. Further details [here](pyslam/scene_from_views/README.md).
 - Built-in support for over **[10 dataset types](#datasets)**.
   
 pySLAM serves as a flexible baseline framework to experiment with VO/SLAM techniques, *[local features](#supported-local-features)*, *[descriptor aggregators](#supported-global-descriptors-and-local-descriptor-aggregation-methods)*, *[global descriptors](#supported-global-descriptors-and-local-descriptor-aggregation-methods)*, *[volumetric integration](#volumetric-reconstruction)*, *[depth prediction](#depth-prediction)*, *[semantic mapping](#semantic-mapping-and-image-segmentation)* and *[direct and semi-direct tracking](docs/direct_slam.md)*. It allows to explore, prototype and develop VO/SLAM pipelines both in Python and C++. pySLAM is a research framework and a work in progress.
@@ -53,7 +53,7 @@ See the demo **video** for release v2.10.0
 
 <!-- TOC -->
 
-- [pySLAM v2.13.1](#pyslam-v2131)
+- [pySLAM v2.14.0](#pyslam-v2140)
   - [Table of contents](#table-of-contents)
   - [Overview](#overview)
     - [Main Scripts](#main-scripts)
@@ -194,7 +194,7 @@ See the demo **video** for release v2.10.0
 
 * `main_semantic_image_segmentation.py` infers and visualize extracted semantic information on each frame of the selected dataset.
 
-* `main_scene_from_views.py` infers 3D scenes from multiple images using models like DUSt3R, Mast3r, MV-DUSt3R, VGGT, Robust VGGT, DepthFromAnythingV3, and Fast3R (see [here](#feed-forward-inference-of-3d-scenes-from-multiple-image-views)).  
+* `main_scene_from_views.py` infers 3D scenes from multiple images using models like DUSt3R, Mast3r, MV-DUSt3R, VGGT, Robust VGGT, DepthFromAnythingV3, Fast3R, and SOLV3R (see [here](#feed-forward-inference-of-3d-scenes-from-multiple-image-views)).  
 
 Other usage scripts are in the `examples` folder. Automated checks are in `tests`; see [tests/README.md](./tests/README.md).
 
@@ -522,9 +522,17 @@ The available depth prediction models can be utilized both in the SLAM back-end 
 
 **Notes**: 
 * In the case of a **monocular SLAM**, do NOT use depth prediction in the back-end volumetric integration: The SLAM (fake) scale will conflict with the absolute metric scale of depth predictions. With monocular datasets, you can enable depth prediction to run in the front-end (to emulate an RGBD sensor).
-- Depth inference may be very slow (for instance, with DepthPro it takes ~1s per image on a typical machine). Therefore, the resulting volumetric reconstruction pipeline may be very slow.
+- Depth inference may be very slow (for instance, with DepthPro it takes ~1s per image on a typical machine). Therefore, the resulting volumetric reconstruction pipeline may be very slow. Depth Pro 2 is much faster (see below).
 
-Refer to the file `pyslam/depth_estimation/depth_estimator_factory.py` for further details. Both stereo and monocular prediction approaches are supported. You can test depth prediction/estimation by using the script `main_depth_prediction.py`.
+Refer to the file `pyslam/depth_estimation/depth_estimator_factory.py` for further details. Both stereo and monocular prediction approaches are supported. You can test depth prediction/estimation by using the script `main_depth_prediction.py`. The factory imports the wrapper of the selected estimator (and its thirdparty package) only when it is constructed, so a missing optional integration raises a `DepthEstimatorUnavailable` error only when you select it.
+
+#### Depth Pro 2
+
+`DEPTH_PRO_2` ([Depth Pro 2](https://github.com/apple-aiml-research/ml-depth-pro-2)) predicts metric depth at the full input resolution. Its weights are downloaded on first use. They are licensed for non-commercial research only. Set these parameters in `pyslam/config_parameters.py`:
+- `kDepthPro2ModelName`: `depthpro2-s` (24M params), `depthpro2-b` (97M, default), `depthpro2-l` (334M) or `depthpro2-h` (872M). The S model is fast but noticeably less accurate on single images.
+- `kDepthPro2Streaming`: when `True`, each frame also attends the previous `kDepthPro2StreamingWindow - 1` frames, which gives temporally consistent depth. Enable it only when the estimator receives every frame in order, as in the front-end or in `main_depth_prediction.py`. Keep it off in the back-end volumetric integration, which only sees keyframes.
+
+When a camera is given, its `fx` (scaled to the image width) is used as the focal length. Without one, the model estimates it per image, and the metric scale varies more from frame to frame. Sky and other infinitely far pixels get depth 0 (invalid). On a TUM fr3 sequence, `depthpro2-b` takes ~40 ms per 640x480 frame on a laptop RTX A3000 GPU (~65 ms with streaming; Depth Pro: ~1 s) and is slightly more accurate than Depth Pro. With streaming enabled, its frame-to-frame scale flicker drops about 3.5 times. You can try it with `examples/depth_estimation/example_depth_pro_2.py`.
 
 ---
 
@@ -796,13 +804,14 @@ When you click the `Draw Ground Truth` button in the GUI (see [here](#slam-gui))
 
 The folder `pyslam/scene_from_views` implements the `scene_from_views` factory: a **unified interface for feed-forward 3D scene reconstruction from multiple views** with a shared `reconstruct()` pipeline (`preprocess_images()` → `infer()` → `postprocess_results()`), plus optional optimizer post-processing. The API is consistent across models while preserving model-specific optimizations. See the main script `main_scene_from_views.py`.
 
-- Feed-forward multi-view reconstruction (poses + fused 3D geometry directly from images): `SceneFromViewsDust3r`, `SceneFromViewsMast3r`, `SceneFromViewsMvdust3r`, `SceneFromViewsVggt`, `SceneFromViewsVggtRobust`, `SceneFromViewsFast3r`.
+- Feed-forward multi-view reconstruction (poses + fused 3D geometry directly from images): `SceneFromViewsDust3r`, `SceneFromViewsMast3r`, `SceneFromViewsMvdust3r`, `SceneFromViewsVggt`, `SceneFromViewsVggtRobust`, `SceneFromViewsFast3r`, `SceneFromViewsSolv3r`.
 - Monocular depth pipeline with optional pose/intrinsic outputs when supported by the model variant: `SceneFromViewsDepthAnythingV3`.
 - Global alignment stage for merging views (defaults): `SceneFromViewsDust3r` uses dense alignment; `SceneFromViewsMast3r` uses sparse alignment (both are configurable).
 - Robust view filtering / outlier rejection: `SceneFromViewsVggtRobust` uses anchor-based attention + cosine scoring to reject low-confidence views, then re-runs inference on the survivors.
 - Large-scale reconstruction (designed for 1000+ images in one forward pass): `SceneFromViewsFast3r`.
+- Views added over time: `create_session("incremental" | "streaming")` returns a session that keeps one reconstruction up to date as views arrive, in the gauge of its first estimate, with stable view ids. `SceneFromViewsSolv3r` extends its solve natively (incremental: new views join the solve; streaming: bounded window, every frame answered on arrival); every other model gets a generic session that re-runs `reconstruct()` on the buffered views or on a sliding window and aligns each run with a similarity transform.
 
-Note that `DUSt3R` and `MASt3R` are pairwise models: they take two images at a time. They are feed-forward per pair; multi-view reconstruction is then obtained by global alignment/optimization over all pairwise pointmaps. `MV-DUSt3R`, `VGGT`, and `Fast3R` are multi-view models that process all images simultaneously in a single forward pass.
+Note that `DUSt3R` and `MASt3R` are pairwise models: they take two images at a time. They are feed-forward per pair; multi-view reconstruction is then obtained by global alignment/optimization over all pairwise pointmaps. `MV-DUSt3R`, `VGGT`, and `Fast3R` are multi-view models that process all images simultaneously in a single forward pass. `SOLV3R` is a multi-view solver: a looped Transformer block refines one state per view over a number of calls, so a solve can be continued or extended with new views.
 
 All models return a standardized `SceneFromViewsResult` with consistent field names; optional outputs (meshes, intrinsics, depth maps, confidences) may be `None` depending on the model. The factory pattern allows easy switching between models while maintaining the same interface.
 
@@ -935,6 +944,7 @@ Both monocular and stereo depth prediction models are available. SGBM algorithm 
 
 * [SGBM](https://ieeexplore.ieee.org/document/4359315): Depth SGBM from OpenCV (Stereo, classic approach)
 * [Depth-Pro](https://arxiv.org/abs/2410.02073) (Monocular)
+* [Depth Pro 2](https://arxiv.org/abs/2611.26603) (Monocular, optionally temporally consistent over video). Weights are licensed for non-commercial research only.
 * [DepthAnythingV2](https://arxiv.org/abs/2406.09414) (Monocular)
 * [DepthAnythingV3](https://arxiv.org/abs/2511.10647) (Monocular)
 * [RAFT-Stereo](https://arxiv.org/abs/2109.07547) (Stereo)
@@ -969,6 +979,7 @@ Both monocular and stereo depth prediction models are available. SGBM algorithm 
 * [MVDust3r](https://github.com/naver/mvdust3r): Multi-view DUSt3R variant
 * [VGGT](https://github.com/facebookresearch/vggt): Visual Geometry Grounded Transformer
 * [Robust VGGT](https://github.com/cvlab-kaist/RobustVGGT.git): Emergent Outlier View Rejection in Visual Geometry Grounded Transformers
+* [SOLV3R](https://arxiv.org/abs/2611.02857): 3D Looped Transformer as a Multi-view Solver
 
 See [here](./docs/scene_from_views.md) for further details about `SceneFromViews` architecture. 
 
@@ -1231,6 +1242,7 @@ Moreover, you may want to have a look at the OpenCV [guide](https://docs.opencv.
 * [DepthAnythingV2](https://github.com/DepthAnything/Depth-Anything-V2)
 * [DepthAnythingV3](https://github.com/ByteDance-Seed/Depth-Anything-3)
 * [DepthPro](https://github.com/apple/ml-depth-pro)
+* [DepthPro2](https://github.com/apple-aiml-research/ml-depth-pro-2)
 * [RAFT-Stereo](https://github.com/princeton-vl/RAFT-Stereo)
 * [CREStereo](https://github.com/megvii-research/CREStereo) and [CREStereo-Pytorch](https://github.com/ibaiGorordo/CREStereo-Pytorch)
 * [MonoGS](https://github.com/muskie82/MonoGS)

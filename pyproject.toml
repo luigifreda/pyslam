@@ -1,6 +1,6 @@
 [project]
 name = "pyslam"
-version = "2.13.1"
+version = "2.14.0"
 authors = [{ name = "Luigi Freda", email = "luigifreda@gmail.com" }]
 maintainers = [{ name = "Luigi Freda", email = "luigifreda@gmail.com" }]
 description = "pySLAM is a Python-based Visual SLAM pipeline that supports monocular, stereo, and RGB-D cameras. It offers a wide range of modern local and global features, multiple loop-closing strategies, a volumetric reconstruction pipeline, integration of depth prediction models, and semantic segmentation for enhanced scene understanding."
@@ -129,7 +129,8 @@ addopts = [
   # torchtyping (pulled in by f3rm) registers a pytest plugin that fails to import
   # with torch>=2.x ("Cannot subclass _TensorBase directly"); its fixed 0.1.5 pins
   # typeguard<3, which conflicts with tyro (nerfstudio). Block the plugin here.
-  "-p", "no:torchtyping",
+  "-p",
+  "no:torchtyping",
   "--ignore=tests/modules/test_volumetric.py",
   "--ignore=tests/modules/test_sim3solver.py",
   "--ignore=tests/modules/test_pnpsolver.py",

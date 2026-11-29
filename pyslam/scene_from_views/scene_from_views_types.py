@@ -32,6 +32,7 @@ class SceneFromViewsType(SerializableEnum):
     )
     DUST3R = 5  # DUSt3R - Geometric 3D Vision Made Easy
     FAST3R = 6  # Fast3R - Fast3R: Towards 3D Reconstruction of 1000+ Images in One Forward Pass
+    SOLV3R = 7  # Solv3R - 3D Looped Transformer as a Multi-view Solver (offline, incremental, streaming)
 
     @staticmethod
     def from_string(name: str):

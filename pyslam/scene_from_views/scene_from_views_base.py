@@ -65,6 +65,12 @@ class SceneFromViewsResult:
         point_clouds: List[PointCloud] or None - List of per-view point clouds (camera or world frame)
         intrinsics: List[np.ndarray] or None - List of camera intrinsic matrices (3x3) if available
         confidences: List[np.ndarray] or None - List of confidence maps (H, W) if available
+
+    Session attributes (set by SceneFromViewsSession.result(), None for a one-shot reconstruct()):
+        view_ids: List[int] or None - Stable id of each view, aligned with the per-view lists above
+        updated_view_ids: List[int] or None - Views whose estimate changed in the last session update
+        poses_at_arrival: List[np.ndarray] or None - Camera-to-world pose of each view when it was
+            first estimated (streaming: the online answer, which later refinements do not change)
     """
 
     def __init__(
@@ -77,6 +83,9 @@ class SceneFromViewsResult:
         point_clouds: Optional[List] = None,
         intrinsics: Optional[List[np.ndarray]] = None,
         confidences: Optional[List[np.ndarray]] = None,
+        view_ids: Optional[List[int]] = None,
+        updated_view_ids: Optional[List[int]] = None,
+        poses_at_arrival: Optional[List[np.ndarray]] = None,
     ):
         self.global_point_cloud = global_point_cloud
         self.global_mesh = global_mesh
@@ -86,6 +95,9 @@ class SceneFromViewsResult:
         self.point_clouds = point_clouds
         self.intrinsics = intrinsics
         self.confidences = confidences
+        self.view_ids = view_ids
+        self.updated_view_ids = updated_view_ids
+        self.poses_at_arrival = poses_at_arrival
 
 
 class SceneFromViewsBase:
@@ -125,6 +137,25 @@ class SceneFromViewsBase:
         for temp_dir in getattr(self, "_temp_dirs", []):
             shutil.rmtree(temp_dir, ignore_errors=True)
         self._temp_dirs = []
+
+    def create_session(self, mode: str = "incremental", **kwargs):
+        """
+        Create a session that reconstructs a scene from views added over time.
+
+        Args:
+            mode: "incremental" (every view is kept and every estimate can be updated) or
+                "streaming" (bounded window: the first views anchor the solve, older views leave it
+                and keep their last estimate)
+            **kwargs: Session parameters (see BufferedSession and the backend's own sessions)
+
+        Returns:
+            SceneFromViewsSession. This default is the generic BufferedSession, which re-runs
+            reconstruct() on the buffered views and aligns each run to the previous estimates;
+            backends that can extend a solve natively (e.g. SOLV3R) override this method.
+        """
+        from .scene_from_views_session import BufferedSession
+
+        return BufferedSession(self, mode=mode, **kwargs)
 
     def reconstruct(
         self, images: List[np.ndarray], as_pointcloud: bool = True, **kwargs

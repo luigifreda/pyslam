@@ -41,6 +41,7 @@ LIB_PATHS:
   pyobindex2: thirdparty/pyibow/lib
   vpr: thirdparty/vpr, thirdparty/patch_netvlad
   depth_pro: thirdparty/ml_depth_pro/src
+  depth_pro_2: thirdparty/ml_depth_pro_2/src
   depth_anything_v2: thirdparty/depth_anything_v2/metric_depth
   raft_stereo: thirdparty/raft_stereo, thirdparty/raft_stereo/core
   crestereo: thirdparty/crestereo
@@ -50,6 +51,7 @@ LIB_PATHS:
   mast3r: thirdparty/mast3r, thirdparty/mast3r/dust3r/croco
   vggt: thirdparty/vggt
   vggt_robust: thirdparty/vggt_robust
+  solv3r: thirdparty/solv3r
   eov_segmentation: thirdparty/eov_segmentation
   detic: thirdparty/detic, thirdparty/detic/third_party/CenterNet2
   odise: thirdparty/odise

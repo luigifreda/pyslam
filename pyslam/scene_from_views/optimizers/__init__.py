@@ -15,36 +15,39 @@
 *
 * You should have received a copy of the GNU General Public License
 * along with PYSLAM. If not, see <http://www.gnu.org/licenses/>.
+
+Lazy package: names are imported on first access (PEP 562), so reading the default optimizer
+configs does not import torch or the optimizer implementations.
 """
 
-from .scene_optimizer_base import SceneOptimizerBase
-from .dense_scene_optimizer import DenseSceneOptimizer
-from .sparse_scene_optimizer import SparseSceneOptimizer
-from .scene_optimizer_config import (
-    SceneOptimizerType,
-    DEFAULT_DENSE_OPTIMIZER_CONFIG,
-    DEFAULT_SPARSE_OPTIMIZER_CONFIG,
-    get_default_config,
-)
-from .scene_optimizer_factory import scene_optimizer_factory
-from .scene_optimizer_io import (
-    SceneOptimizerInput,
-    SceneOptimizerOutput,
-    PairPrediction,
-)
-from .tsdf_postprocess import TSDFPostProcess
+from importlib import import_module
 
-__all__ = [
-    "SceneOptimizerBase",
-    "DenseSceneOptimizer",
-    "SparseSceneOptimizer",
-    "SceneOptimizerType",
-    "DEFAULT_DENSE_OPTIMIZER_CONFIG",
-    "DEFAULT_SPARSE_OPTIMIZER_CONFIG",
-    "get_default_config",
-    "scene_optimizer_factory",
-    "SceneOptimizerInput",
-    "SceneOptimizerOutput",
-    "PairPrediction",
-    "TSDFPostProcess",
-]
+_NAMES = {
+    "SceneOptimizerBase": "scene_optimizer_base",
+    "DenseSceneOptimizer": "dense_scene_optimizer",
+    "SparseSceneOptimizer": "sparse_scene_optimizer",
+    "SceneOptimizerType": "scene_optimizer_config",
+    "DEFAULT_DENSE_OPTIMIZER_CONFIG": "scene_optimizer_config",
+    "DEFAULT_SPARSE_OPTIMIZER_CONFIG": "scene_optimizer_config",
+    "get_default_config": "scene_optimizer_config",
+    "scene_optimizer_factory": "scene_optimizer_factory",
+    "SceneOptimizerInput": "scene_optimizer_io",
+    "SceneOptimizerOutput": "scene_optimizer_io",
+    "PairPrediction": "scene_optimizer_io",
+    "TSDFPostProcess": "tsdf_postprocess",
+}
+
+
+def __getattr__(name):
+    if name not in _NAMES:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(import_module(f".{_NAMES[name]}", __name__), name)
+    globals()[name] = value
+    return value
+
+
+def __dir__():
+    return sorted(set(globals()) | set(_NAMES))
+
+
+__all__ = list(_NAMES)

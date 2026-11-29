@@ -208,6 +208,7 @@ void DirectSlam::refresh_tracking_state_from_map() {
     if (!trajectory.empty()) {
         previous_pose_.matrix() = trajectory.back().Tcw;
         current_pose_ = CameraPose(previous_pose_);
+        tracker_->on_pose_corrected(previous_pose_);
         if (trajectory.size() >= 2) {
             // The last two accepted poses can be several input frames apart (monocular
             // initialization, or a recovery after lost frames): keep a one-frame prediction.
@@ -515,8 +516,27 @@ void DirectSlam::track(const cv::Mat &img, const cv::Mat &img_right, const cv::M
     const bool needs_features = static_cast<int>(live_points_.size()) < params_.num_features_needed_for_keyframe;
     if (needs_features)
         supplement_live_points(gray, gray_right, depth, T_cur_w, img_id, stamp);
+    // Rotation since the latest keyframe: its image is the alignment reference for every frame.
+    const Eigen::Isometry3d T_cur_kf = T_cur_w * map_.latest_keyframe()->pose.isometry3d().inverse();
+    const bool rotated_away = params_.keyframe_max_rotation_deg > 0.0 &&
+                              Eigen::AngleAxisd(T_cur_kf.linear()).angle() >
+                                  params_.keyframe_max_rotation_deg * M_PI / 180.0;
+    bool moved_away = false;
+    if (params_.keyframe_max_translation_ratio > 0.0 && !live_points_.empty()) {
+        std::vector<double> depths;
+        depths.reserve(live_points_.size());
+        for (const LivePoint &point : live_points_) {
+            const double z = (T_cur_w * point.position_w).z();
+            if (z > 0.0 && std::isfinite(z)) depths.push_back(z);
+        }
+        if (!depths.empty()) {
+            std::nth_element(depths.begin(), depths.begin() + depths.size() / 2, depths.end());
+            moved_away = T_cur_kf.translation().norm() >
+                         params_.keyframe_max_translation_ratio * depths[depths.size() / 2];
+        }
+    }
     const bool new_keyframe =
-        outcome.force_keyframe || needs_features ||
+        outcome.force_keyframe || needs_features || rotated_away || moved_away ||
         (params_.local_ba && img_id - map_.latest_keyframe()->img_id >= params_.max_keyframe_interval);
     if (new_keyframe) {
         record_keyframe(gray, gray_right, depth, img_id, stamp, T_cur_w);

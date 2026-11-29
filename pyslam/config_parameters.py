@@ -378,7 +378,7 @@ class Parameters:
     )
     # Since the depth inference time may be above 1 second, the volumetric integrator may be very slow.
     # NOTE: The depth estimator estimates a metric depth (with an absolute scale). You can't combine it with a MONOCULAR SLAM since the SLAM sparse map scale will not be consistent.
-    kVolumetricIntegrationDepthEstimatorType = "DEPTH_RAFT_STEREO"  # "DEPTH_PRO","DEPTH_ANYTHING_V2, "DEPTH_ANYTHING_V3", "DEPTH_SGBM", "DEPTH_RAFT_STEREO", "DEPTH_CRESTEREO_PYTORCH"  (see depth_estimator_factory.py)
+    kVolumetricIntegrationDepthEstimatorType = "DEPTH_RAFT_STEREO"  # "DEPTH_PRO", "DEPTH_PRO_2", "DEPTH_ANYTHING_V2, "DEPTH_ANYTHING_V3", "DEPTH_SGBM", "DEPTH_RAFT_STEREO", "DEPTH_CRESTEREO_PYTORCH"  (see depth_estimator_factory.py)
     kVolumetricIntegrationDepthEstimationFilterShadowPoints = True
     #
     # Semantic integration
@@ -438,6 +438,11 @@ class Parameters:
     #
     # You can directly set your desired depth estimator in main_slam.py.
     kDepthEstimatorRemoveShadowPointsInFrontEnd = True
+
+    # Depth Pro 2 (DepthEstimatorType.DEPTH_PRO_2)
+    kDepthPro2ModelName = "depthpro2-b"  # "depthpro2-s" (24M params), "depthpro2-b" (97M), "depthpro2-l" (334M), "depthpro2-h" (872M)
+    kDepthPro2Streaming = False  # True: temporally consistent depth over consecutive frames (causal stream); only when every frame is passed in order (not with keyframes, e.g. in volumetric integration)
+    kDepthPro2StreamingWindow = 16  # Frames attended in streaming mode, the current one included
 
     # ===============================================================
     # Visualization

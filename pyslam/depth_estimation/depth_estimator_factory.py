@@ -15,72 +15,20 @@
 *
 * You should have received a copy of the GNU General Public License
 * along with PYSLAM. If not, see <http://www.gnu.org/licenses/>.
+*
+* Depth estimator wrappers are imported lazily: importing this module only defines
+* DepthEstimatorType, and depth_estimator_factory() imports the wrapper of the selected type
+* (and its thirdparty package) when it is constructed. A missing optional integration then
+* fails with a clear error only when it is selected.
 """
 
-import cv2
-import numpy as np
-import os
-import sys
-
-import pyslam.config as config
-import torch
+import importlib
 import platform
 
-from pyslam.slam import Camera
+import torch
+
 from pyslam.io.dataset_types import DatasetEnvironmentType
-from pyslam.utilities.system import import_from
-
 from pyslam.utilities.serialization import SerializableEnum, register_class
-
-from .depth_estimator_base import DepthEstimator, DepthEstimatorSgbm
-
-try:
-    from .depth_estimator_depth_pro import DepthEstimatorDepthPro
-except ImportError:
-    DepthEstimatorDepthPro = import_from(
-        "pyslam.depth_estimation.depth_estimator_depth_pro",
-        "DepthEstimatorDepthPro",
-    )
-try:
-    from .depth_estimator_depth_anything_v2 import DepthEstimatorDepthAnythingV2
-except ImportError:
-    DepthEstimatorDepthAnythingV2 = import_from(
-        "pyslam.depth_estimation.depth_estimator_depth_anything_v2",
-        "DepthEstimatorDepthAnythingV2",
-    )
-try:
-    from .depth_estimator_depth_anything_v3 import DepthEstimatorDepthAnythingV3
-except ImportError:
-    DepthEstimatorDepthAnythingV3 = import_from(
-        "pyslam.depth_estimation.depth_estimator_depth_anything_v3",
-        "DepthEstimatorDepthAnythingV3",
-    )
-try:
-    from .depth_estimator_raft_stereo import DepthEstimatorRaftStereo
-except ImportError:
-    DepthEstimatorRaftStereo = import_from(
-        "pyslam.depth_estimation.depth_estimator_raft_stereo",
-        "DepthEstimatorRaftStereo",
-    )
-try:
-    from .depth_estimator_crestereo_megengine import DepthEstimatorCrestereoMegengine
-except ImportError:
-    DepthEstimatorCrestereoMegengine = import_from(
-        "pyslam.depth_estimation.depth_estimator_crestereo_megengine",
-        "DepthEstimatorCrestereoMegengine",
-    )
-try:
-    from .depth_estimator_crestereo_pytorch import DepthEstimatorCrestereoPytorch
-except ImportError:
-    DepthEstimatorCrestereoPytorch = import_from(
-        "pyslam.depth_estimation.depth_estimator_crestereo_pytorch",
-        "DepthEstimatorCrestereoPytorch",
-    )
-
-
-kScriptPath = os.path.realpath(__file__)
-kScriptFolder = os.path.dirname(kScriptPath)
-kRootFolder = kScriptFolder + "/../.."
 
 
 @register_class
@@ -92,11 +40,12 @@ class DepthEstimatorType(SerializableEnum):
     DEPTH_CRESTEREO_MEGENGINE = 4  # "Practical Stereo Matching via Cascaded Recurrent Network with Adaptive Correlation" [Stereo, it requires a stereo dataset]
     # Note: Linking problems under Linux, not supported under mac [WIP] => use DepthEstimatorType.DEPTH_CRESTEREO_PYTORCH
     DEPTH_CRESTEREO_PYTORCH = 5  # "Practical Stereo Matching via Cascaded Recurrent Network with Adaptive Correlation", pytorch implementation [Stereo, it requires a stereo dataset]
-    DEPTH_MAST3R = 6  # "Grounding Image Matching in 3D with MASt3R"
+    DEPTH_MAST3R = 6  # "Grounding Image Matching in 3D with MASt3R" (CUDA only)
     DEPTH_MVDUST3R = (
-        7  # "MV-DUSt3R+: Single-Stage Scene Reconstruction from Sparse Views In 2 Seconds"
+        7  # "MV-DUSt3R+: Single-Stage Scene Reconstruction from Sparse Views In 2 Seconds" (CUDA only)
     )
     DEPTH_ANYTHING_V3 = 8  # "Depth Anything V3" [Monocular]
+    DEPTH_PRO_2 = 9  # "Depth Pro 2" [Monocular] (model size and streaming mode: Parameters.kDepthPro2*)
 
     @staticmethod
     def from_string(name: str):
@@ -106,100 +55,71 @@ class DepthEstimatorType(SerializableEnum):
             raise ValueError(f"Invalid DepthEstimatorType: {name}")
 
 
+# Wrapper class of each type, as "module:class", imported on first use.
+kDepthEstimatorWrappers = {
+    DepthEstimatorType.DEPTH_SGBM: "pyslam.depth_estimation.depth_estimator_base:DepthEstimatorSgbm",
+    DepthEstimatorType.DEPTH_ANYTHING_V2: "pyslam.depth_estimation.depth_estimator_depth_anything_v2:DepthEstimatorDepthAnythingV2",
+    DepthEstimatorType.DEPTH_PRO: "pyslam.depth_estimation.depth_estimator_depth_pro:DepthEstimatorDepthPro",
+    DepthEstimatorType.DEPTH_RAFT_STEREO: "pyslam.depth_estimation.depth_estimator_raft_stereo:DepthEstimatorRaftStereo",
+    DepthEstimatorType.DEPTH_CRESTEREO_MEGENGINE: "pyslam.depth_estimation.depth_estimator_crestereo_megengine:DepthEstimatorCrestereoMegengine",
+    DepthEstimatorType.DEPTH_CRESTEREO_PYTORCH: "pyslam.depth_estimation.depth_estimator_crestereo_pytorch:DepthEstimatorCrestereoPytorch",
+    DepthEstimatorType.DEPTH_MAST3R: "pyslam.depth_estimation.depth_estimator_mast3r:DepthEstimatorMast3r",
+    DepthEstimatorType.DEPTH_MVDUST3R: "pyslam.depth_estimation.depth_estimator_mvdust3r:DepthEstimatorMvdust3r",
+    DepthEstimatorType.DEPTH_ANYTHING_V3: "pyslam.depth_estimation.depth_estimator_depth_anything_v3:DepthEstimatorDepthAnythingV3",
+    DepthEstimatorType.DEPTH_PRO_2: "pyslam.depth_estimation.depth_estimator_depth_pro_2:DepthEstimatorDepthPro2",
+}
+
+# Types whose wrapper takes the inference precision.
+kDepthEstimatorsWithPrecision = {
+    DepthEstimatorType.DEPTH_ANYTHING_V2,
+    DepthEstimatorType.DEPTH_PRO,
+    DepthEstimatorType.DEPTH_ANYTHING_V3,
+    DepthEstimatorType.DEPTH_PRO_2,
+}
+
+
+class DepthEstimatorUnavailable(ImportError):
+    """The selected depth estimator (or its thirdparty package) cannot be imported."""
+
+
+def load_depth_estimator_class(depth_estimator_type):
+    """Import and return the wrapper class of `depth_estimator_type`, without constructing it."""
+    if depth_estimator_type not in kDepthEstimatorWrappers:
+        raise ValueError(f"Invalid depth estimator type: {depth_estimator_type}")
+    module_name, class_name = kDepthEstimatorWrappers[depth_estimator_type].split(":")
+    try:
+        return getattr(importlib.import_module(module_name), class_name)
+    except (ImportError, AttributeError) as e:
+        raise DepthEstimatorUnavailable(
+            f"{depth_estimator_type.name}: cannot import {class_name} from {module_name}. Check its "
+            f"install (scripts/install_thirdparty.sh) and docs/TROUBLESHOOTING.md. Original error: {e!r}"
+        ) from e
+
+
 def depth_estimator_factory(
     depth_estimator_type=DepthEstimatorType.DEPTH_ANYTHING_V2,
     device=None,
-    camera: Camera = None,
+    camera=None,
     min_depth=0,  # not used at the moment
     max_depth=50,
     dataset_env_type=DatasetEnvironmentType.OUTDOOR,
     precision=torch.float16,
 ):
-    if depth_estimator_type == DepthEstimatorType.DEPTH_ANYTHING_V2:
-        return DepthEstimatorDepthAnythingV2(
-            device=device,
-            camera=camera,
-            min_depth=min_depth,
-            max_depth=max_depth,
-            dataset_env_type=dataset_env_type,
-            precision=precision,
+    if (
+        depth_estimator_type == DepthEstimatorType.DEPTH_CRESTEREO_MEGENGINE
+        and platform.system() == "Darwin"
+    ):
+        raise ValueError(
+            "DepthEstimatorType.DEPTH_CRESTEREO_MEGENGINE is not supported on macOS. Use DepthEstimatorType.DEPTH_CRESTEREO_PYTORCH instead!"
         )
-    elif depth_estimator_type == DepthEstimatorType.DEPTH_PRO:
-        return DepthEstimatorDepthPro(
-            device=device,
-            camera=camera,
-            max_depth=max_depth,
-            dataset_env_type=dataset_env_type,
-            precision=precision,
-        )
-    elif depth_estimator_type == DepthEstimatorType.DEPTH_SGBM:
-        return DepthEstimatorSgbm(
-            device=device,
-            camera=camera,
-            min_depth=min_depth,
-            max_depth=max_depth,
-            dataset_env_type=dataset_env_type,
-        )
-    elif depth_estimator_type == DepthEstimatorType.DEPTH_RAFT_STEREO:
-        return DepthEstimatorRaftStereo(
-            device=device,
-            camera=camera,
-            min_depth=min_depth,
-            max_depth=max_depth,
-            dataset_env_type=dataset_env_type,
-        )
-    elif depth_estimator_type == DepthEstimatorType.DEPTH_CRESTEREO_MEGENGINE:
-        if platform.system() == "Darwin":
-            raise ValueError(
-                "DepthEstimatorType.DEPTH_CRESTEREO_MEGENGINE is not supported on macOS. Use DepthEstimatorType.DEPTH_CRESTEREO_PYTORCH instead!"
-            )
-        return DepthEstimatorCrestereoMegengine(
-            device=device,
-            camera=camera,
-            min_depth=min_depth,
-            max_depth=max_depth,
-            dataset_env_type=dataset_env_type,
-        )
-    elif depth_estimator_type == DepthEstimatorType.DEPTH_CRESTEREO_PYTORCH:
-        return DepthEstimatorCrestereoPytorch(
-            device=device,
-            camera=camera,
-            min_depth=min_depth,
-            max_depth=max_depth,
-            dataset_env_type=dataset_env_type,
-        )
-    elif depth_estimator_type == DepthEstimatorType.DEPTH_MAST3R:
-        from pyslam.depth_estimation.depth_estimator_mast3r import (
-            DepthEstimatorMast3r,
-        )  # available only with CUDA
-
-        return DepthEstimatorMast3r(
-            device=device,
-            camera=camera,
-            min_depth=min_depth,
-            max_depth=max_depth,
-            dataset_env_type=dataset_env_type,
-        )
-    elif depth_estimator_type == DepthEstimatorType.DEPTH_MVDUST3R:
-        from pyslam.depth_estimation.depth_estimator_mvdust3r import (
-            DepthEstimatorMvdust3r,
-        )  # available only with CUDA
-
-        return DepthEstimatorMvdust3r(
-            device=device,
-            camera=camera,
-            min_depth=min_depth,
-            max_depth=max_depth,
-            dataset_env_type=dataset_env_type,
-        )
-    elif depth_estimator_type == DepthEstimatorType.DEPTH_ANYTHING_V3:
-        return DepthEstimatorDepthAnythingV3(
-            device=device,
-            camera=camera,
-            min_depth=min_depth,
-            max_depth=max_depth,
-            dataset_env_type=dataset_env_type,
-            precision=precision,
-        )
-    else:
-        raise ValueError(f"Invalid depth estimator type: {depth_estimator_type}")
+    depth_estimator_class = load_depth_estimator_class(depth_estimator_type)
+    kwargs = dict(
+        device=device,
+        camera=camera,
+        min_depth=min_depth,
+        max_depth=max_depth,
+        dataset_env_type=dataset_env_type,
+    )
+    if depth_estimator_type in kDepthEstimatorsWithPrecision:
+        kwargs["precision"] = precision
+    return depth_estimator_class(**kwargs)

@@ -20,13 +20,16 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <clocale>
 #include <cmath>
 #include <iostream>
 #include <limits>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include <opencv2/features2d.hpp>
 #include <opencv2/imgproc.hpp>
 
 #include "camera/camera.h"
@@ -408,6 +411,290 @@ void test_grid_fast_spreads_corners() {
     require(params.corner_detector == CornerDetector::GridFast && params.grid_cols == 6 &&
                 params.grid_rows == 3 && params.fast_threshold == 12,
             "grid FAST settings were not parsed");
+}
+
+// Optional grid FAST behaviours: padded cells, water-filling, quadtree and min distance.
+void test_grid_fast_options() {
+    cv::Mat busy(120, 160, CV_8U);
+    cv::RNG rng(7);
+    rng.fill(busy, cv::RNG::UNIFORM, 0, 256);
+    cv::GaussianBlur(busy, busy, cv::Size(5, 5), 1.0);
+    const auto pixel_set = [](const std::vector<Vec2d> &corners) {
+        std::set<std::pair<int, int>> pixels;
+        for (const Vec2d &corner : corners) pixels.emplace(int(corner.x()), int(corner.y()));
+        return pixels;
+    };
+
+    // Padded cells leave no blind band along inner cell edges and report no corner
+    // twice: with an unlimited budget the grid returns exactly whole-image FAST.
+    // Without padding the bands are missing, so the sets differ.
+    for (bool nms : {true, false}) {
+        CornerGridRequest unlimited;
+        unlimited.num_features = 1000000;
+        unlimited.grid_cols = 5;
+        unlimited.grid_rows = 4;
+        unlimited.nonmax_suppression = nms;
+        unlimited.refine_subpixel = false;
+        std::vector<cv::KeyPoint> reference;
+        cv::FAST(busy, reference, unlimited.fast_threshold, nms);
+        std::set<std::pair<int, int>> expected;
+        for (const cv::KeyPoint &keypoint : reference) expected.emplace(int(keypoint.pt.x), int(keypoint.pt.y));
+        require(pixel_set(detect_grid_fast(busy, unlimited)) != expected, "unpadded grid FAST unexpectedly matched");
+        unlimited.pad_cells = true;
+        const std::vector<Vec2d> padded = detect_grid_fast(busy, unlimited);
+        require(padded.size() == pixel_set(padded).size(), "grid FAST reported a corner from two cells");
+        require(pixel_set(padded) == expected, "padded grid FAST differs from whole-image FAST");
+    }
+
+    // On a 2x2 grid with a lone square (24 corners), a noise patch and two blank cells,
+    // water-filling keeps every square corner and fills the budget from the noise cell;
+    // the fixed quota stops at 30 per cell.
+    cv::Mat sparse(120, 160, CV_8U, cv::Scalar(0));
+    sparse(cv::Rect(30, 25, 8, 8)).setTo(255);
+    busy(cv::Rect(90, 70, 60, 40)).copyTo(sparse(cv::Rect(90, 70, 60, 40)));
+    CornerGridRequest uneven;
+    uneven.grid_cols = 2;
+    uneven.grid_rows = 2;
+    // Axis-aligned square corners have tied FAST scores that suppress each other.
+    uneven.nonmax_suppression = false;
+    uneven.refine_subpixel = false;
+    uneven.num_features = 1000000;
+    uneven.cells = {{0, 0}};
+    const size_t square_corners = detect_grid_fast(sparse, uneven).size();
+    require(square_corners > 0 && square_corners < 30, "unexpected corner count for the lone square");
+    uneven.cells.clear();
+    uneven.num_features = 60;
+    require(detect_grid_fast(sparse, uneven).size() < 60, "fixed quota unexpectedly filled the budget");
+    uneven.distribution = CornerDistribution::WaterFill;
+    const std::vector<Vec2d> filled = detect_grid_fast(sparse, uneven);
+    require(filled.size() == 60, "water-filling did not give unused cell budget to other cells");
+    size_t in_square = 0;
+    for (const Vec2d &corner : filled) {
+        const bool left = corner.x() < 80.0;
+        require(left == (corner.y() < 60.0), "grid FAST found a corner in a blank cell");
+        in_square += left ? 1 : 0;
+    }
+    require(in_square == square_corners, "water-filling dropped corners of a weak cell");
+
+    // Quadtree: exactly the budget when there are enough candidates, all distinct, and
+    // the isolated square still gets corners next to the dense noise patch.
+    uneven.distribution = CornerDistribution::Quadtree;
+    const std::vector<Vec2d> tree = detect_grid_fast(sparse, uneven);
+    require(tree.size() == 60 && pixel_set(tree).size() == 60, "quadtree did not return the budget");
+    require(std::any_of(tree.begin(), tree.end(), [](const Vec2d &c) { return c.x() < 80.0; }),
+            "quadtree ignored the sparse region");
+    require(detect_grid_fast(sparse, uneven) == tree, "quadtree is not deterministic");
+    CornerGridRequest tree_full;
+    tree_full.distribution = CornerDistribution::Quadtree;
+    tree_full.refine_subpixel = false;
+    tree_full.border = 6;
+    for (int budget : {1, 3, 7, 40, 150}) {
+        tree_full.num_features = budget;
+        require(int(detect_grid_fast(busy, tree_full).size()) == budget, "quadtree missed num_features");
+    }
+
+    // Minimum distance holds across cell edges, for every distribution.
+    for (CornerDistribution distribution :
+         {CornerDistribution::Quota, CornerDistribution::WaterFill, CornerDistribution::Quadtree}) {
+        CornerGridRequest spaced;
+        spaced.distribution = distribution;
+        spaced.pad_cells = true;
+        spaced.min_distance = 7.0;
+        spaced.num_features = 100;
+        spaced.refine_subpixel = false;
+        const std::vector<Vec2d> corners = detect_grid_fast(busy, spaced);
+        require(corners.size() > 30, "min-distance grid FAST found too few corners");
+        for (size_t i = 0; i < corners.size(); ++i) {
+            for (size_t j = i + 1; j < corners.size(); ++j) {
+                require((corners[i] - corners[j]).norm() >= 7.0, "grid FAST corners closer than min_distance");
+            }
+        }
+    }
+
+    ConfigDict config;
+    config["grid_distribution"] = "quadtree";
+    config["grid_pad_cells"] = true;
+    config["grid_min_distance"] = 4.5;
+    const DirectSlamParams params = DirectSlamParams::from_config(config);
+    require(params.grid_distribution == "quadtree" && params.grid_pad_cells && params.grid_min_distance == 4.5,
+            "grid FAST options were not parsed");
+    // Flags written as 0/1 in YAML arrive as integers and must not fall back to the default.
+    ConfigDict numeric_flags;
+    numeric_flags["grid_pad_cells"] = 1;
+    numeric_flags["corner_subpix"] = 0;
+    numeric_flags["local_ba"] = int64_t(0);
+    const DirectSlamParams numeric = DirectSlamParams::from_config(numeric_flags);
+    require(numeric.grid_pad_cells && !numeric.corner_subpix && !numeric.local_ba,
+            "integer boolean settings were ignored");
+    config["grid_distribution"] = "bogus";
+    bool rejected = false;
+    try {
+        DirectSlamParams::from_config(config);
+    } catch (const std::invalid_argument &) {
+        rejected = true;
+    }
+    require(rejected, "an unknown grid_distribution was accepted");
+}
+
+// Every distribution, with and without padding and min distance, honours the border
+// and the allowed mask, also after sub-pixel refinement, and never exceeds the budget.
+// detect_corners forwards the grid settings to detect_grid_fast unchanged.
+void test_grid_fast_constraints_and_wiring() {
+    cv::Mat busy(120, 160, CV_8U);
+    cv::RNG rng(11);
+    rng.fill(busy, cv::RNG::UNIFORM, 0, 256);
+    cv::GaussianBlur(busy, busy, cv::Size(5, 5), 1.0);
+    cv::Mat allowed(busy.size(), CV_8U, cv::Scalar(255));
+    allowed(cv::Rect(50, 30, 60, 50)).setTo(0); // a hole across several cells
+    const int border = 9;
+    for (CornerDistribution distribution :
+         {CornerDistribution::Quota, CornerDistribution::WaterFill, CornerDistribution::Quadtree}) {
+        for (bool pad : {false, true}) {
+            for (double min_distance : {0.0, 6.0}) {
+                for (int budget : {1, 5, 37, 120}) {
+                    CornerGridRequest request;
+                    request.distribution = distribution;
+                    request.pad_cells = pad;
+                    request.min_distance = min_distance;
+                    request.num_features = budget;
+                    request.border = border;
+                    request.refine_subpixel = true;
+                    const std::vector<Vec2d> corners = detect_grid_fast(busy, request, allowed);
+                    require(!corners.empty() && int(corners.size()) <= budget, "grid FAST budget violated");
+                    // Spacing holds after sub-pixel refinement too.
+                    for (size_t i = 0; i < corners.size(); ++i) {
+                        for (size_t j = i + 1; j < corners.size(); ++j) {
+                            require((corners[i] - corners[j]).norm() >= min_distance,
+                                    "refined grid FAST corners closer than min_distance");
+                        }
+                    }
+                    for (const Vec2d &corner : corners) {
+                        const int x = int(std::lround(corner.x()));
+                        const int y = int(std::lround(corner.y()));
+                        require(x >= border && y >= border && x < busy.cols - border && y < busy.rows - border,
+                                "grid FAST corner inside the border");
+                        require(allowed.at<uchar>(y, x) != 0, "grid FAST corner inside the masked region");
+                    }
+                    // Explicit cells (32x24 px): corners come only from those cells, up to
+                    // the 2 px a 5x5 sub-pixel refinement may move them.
+                    request.cells = {{0, 0}, {4, 4}};
+                    for (const Vec2d &corner : detect_grid_fast(busy, request, allowed)) {
+                        const bool first = corner.x() < 34.0 && corner.y() < 26.0;
+                        const bool last = corner.x() >= 126.0 && corner.y() >= 94.0;
+                        require(first || last, "grid FAST corner outside the requested cells");
+                    }
+                }
+            }
+        }
+    }
+
+    // Out-of-range cells are skipped and do not take a share of the quota: two valid cells of a
+    // 5x5 grid split a budget of 20 into 10 each.
+    {
+        CornerGridRequest request;
+        request.num_features = 20;
+        request.refine_subpixel = false;
+        request.cells = {{0, 0}, {2, 2}, {9, 9}, {-1, 0}};
+        require(detect_grid_fast(busy, request).size() == 20, "out-of-range cells took a share of the quota");
+    }
+
+    ConfigDict config;
+    config["corner_detector"] = "grid_fast";
+    config["grid_cols"] = 4;
+    config["grid_rows"] = 3;
+    config["fast_threshold"] = 9;
+    config["border"] = 7;
+    config["grid_distribution"] = "quadtree";
+    config["grid_pad_cells"] = true;
+    config["grid_min_distance"] = 5.0;
+    const DirectSlamParams params = DirectSlamParams::from_config(config);
+    cv::Mat occupied(busy.size(), CV_8U, cv::Scalar(255));
+    occupied(cv::Rect(0, 0, 80, 60)).setTo(0);
+    CornerGridRequest request;
+    request.num_features = 33;
+    request.grid_cols = 4;
+    request.grid_rows = 3;
+    request.fast_threshold = 9;
+    request.border = 7;
+    request.distribution = CornerDistribution::Quadtree;
+    request.pad_cells = true;
+    request.min_distance = 5.0;
+    cv::Mat expected_mask(busy.size(), CV_8U, cv::Scalar(255));
+    expected_mask.rowRange(0, 7).setTo(0);
+    expected_mask.rowRange(busy.rows - 7, busy.rows).setTo(0);
+    expected_mask.colRange(0, 7).setTo(0);
+    expected_mask.colRange(busy.cols - 7, busy.cols).setTo(0);
+    cv::bitwise_and(expected_mask, occupied, expected_mask);
+    require(detect_corners(busy, params, occupied, 33) == detect_grid_fast(busy, request, expected_mask),
+            "detect_corners did not forward the grid FAST settings");
+
+    config["grid_min_distance"] = -1.0;
+    bool rejected = false;
+    try {
+        DirectSlamParams::from_config(config);
+    } catch (const std::invalid_argument &) {
+        rejected = true;
+    }
+    require(rejected, "a negative grid_min_distance was accepted");
+}
+
+// ConfigDict::get<bool> accepts YAML booleans and 0/1 integers; anything else, or a
+// missing key, returns the default. Numeric getters also parse numeric strings.
+void test_config_dict_bool() {
+    ConfigDict dict;
+    dict["yes"] = true;
+    dict["no"] = false;
+    dict["one"] = 1;
+    dict["zero"] = 0;
+    dict["big"] = int64_t(5);
+    dict["text"] = std::string("true");
+    dict["real"] = 1.0;
+    require(dict.get("yes", false) && !dict.get("no", true), "bool values misread");
+    require(dict.get("one", false) && !dict.get("zero", true) && dict.get("big", false),
+            "integer flags misread");
+    require(dict.get("text", false) == false && dict.get("text", true) == true, "string flag did not fall back");
+    require(dict.get("real", false) == false, "floating-point flag did not fall back");
+    require(dict.get("missing", true) && !dict.get("missing", false), "missing flag did not fall back");
+
+    // Numeric getters also read a string that is entirely one finite number (YAML 1.1
+    // loaders return "3e-6" as a string); anything else falls back to the default.
+    ConfigDict numbers;
+    numbers["exp"] = std::string("3e-6");
+    numbers["neg"] = std::string("-1.5E2");
+    numbers["int"] = std::string("42");
+    numbers["junk"] = std::string("3e-6px");
+    numbers["empty"] = std::string("");
+    numbers["nan"] = std::string("nan");
+    numbers["inf"] = std::string("inf");
+    numbers["frac_int"] = std::string("2.5");
+    require(numbers.get("exp", 1.0) == 3e-6 && numbers.get("neg", 0.0) == -150.0, "numeric strings misread");
+    require(numbers.get("int", 0) == 42 && numbers.get("int", 0.0) == 42.0, "integer string misread");
+    require(numbers.get("junk", 7.0) == 7.0 && numbers.get("empty", 7.0) == 7.0, "malformed number was accepted");
+    require(numbers.get("nan", 7.0) == 7.0 && numbers.get("inf", 7.0) == 7.0, "non-finite number was accepted");
+    require(numbers.get("frac_int", 7) == 7, "a fractional string was read as an integer");
+
+    numbers["plus"] = std::string("+4e2");
+    numbers["space"] = std::string(" 1.5");
+    numbers["plusminus"] = std::string("+-1");
+    require(numbers.get("plus", 0.0) == 400.0, "leading plus sign misread");
+    require(numbers.get("space", 7.0) == 7.0 && numbers.get("plusminus", 7.0) == 7.0, "malformed sign/space accepted");
+    // Parsing ignores the C locale: a comma-decimal LC_NUMERIC must not break "1.5".
+    const std::string saved_locale = std::setlocale(LC_NUMERIC, nullptr);
+    if (std::setlocale(LC_NUMERIC, "it_IT.utf8") || std::setlocale(LC_NUMERIC, "de_DE.utf8")) {
+        ConfigDict localized;
+        localized["dot"] = std::string("1.5");
+        const double parsed = localized.get("dot", 7.0);
+        std::setlocale(LC_NUMERIC, saved_locale.c_str());
+        require(parsed == 1.5, "numeric string parsing depends on the locale");
+    } else {
+        std::cout << "no comma-decimal locale installed; locale check skipped" << std::endl;
+    }
+
+    // End to end: a settings value written as 3e-6 reaches DirectSlamParams.
+    ConfigDict settings;
+    settings["seed_convergence_sigma2"] = std::string("3e-6");
+    require(DirectSlamParams::from_config(settings).seed_convergence_sigma2 == 3e-6,
+            "exponent-only float setting was ignored");
 }
 
 // Both detectors must treat a malformed occupancy mask the same way regardless of the
@@ -1766,6 +2053,190 @@ void test_monocular_param_overrides() {
     require(DirectSlamParams::from_config(nested).num_features == 200, "nested monocular overrides leaked");
 }
 
+// The LK motion prior starts each seed's frame-to-frame search where the pose predicts it.
+// A 6 degree yaw shifts every seed by about 31 px, beyond single-level LK; with the prior
+// the seeds stay on target, without it most are lost or land off target.
+void test_seed_lk_motion_prior() {
+    const int width = 320;
+    const int height = 240;
+    const double depth = 5.0;
+    auto camera = std::make_shared<PinholeCamera>(make_camera(width, height, 300.0, 300.0, 160.0, 120.0));
+    camera->sensor_type = SensorType::MONOCULAR;
+    cv::Mat kf0_image(height, width, CV_8U);
+    cv::RNG rng(31);
+    rng.fill(kf0_image, cv::RNG::UNIFORM, 0, 255);
+    cv::GaussianBlur(kf0_image, kf0_image, cv::Size(7, 7), 1.5);
+    Eigen::Isometry3d T_cur_w = Eigen::Isometry3d::Identity();
+    T_cur_w.linear() = Eigen::AngleAxisd(6.0 * M_PI / 180.0, Vec3d::UnitY()).toRotationMatrix();
+    const cv::Mat cur_image = render_plane(*camera, kf0_image, depth, T_cur_w);
+    const cv::Mat empty;
+
+    int accurate_with = 0;
+    int accurate_without = 0;
+    for (bool prior : {false, true}) {
+        DirectSlamParams params;
+        params.mode = DirectTrackingMode::SemiDirect;
+        params.lk_max_level = 0;
+        params.seed_lk_motion_prior = prior;
+        DirectMap map;
+        DirectKeyframe kf0;
+        kf0.id = 0;
+        kf0.img_id = 0;
+        kf0.pose = CameraPose(Eigen::Isometry3d::Identity());
+        kf0.gray = kf0_image.clone();
+        map.add_keyframe(kf0);
+        std::vector<LivePoint> live;
+        int64_t next_id = 0;
+        TrackerMapState state{map, live, next_id};
+        SemiDirectPoseTracker tracker(camera, params);
+        tracker.on_keyframe(TrackingFrame{kf0_image, empty, empty, 0}, 0, state);
+        const size_t spawned = tracker.seeds().size();
+        require(spawned > 50, "too few seeds spawned for the LK prior test");
+        tracker.after_accept(TrackingFrame{cur_image, empty, empty, 1}, T_cur_w, state);
+        int accurate = 0;
+        for (const DepthSeed &seed : tracker.seeds()) {
+            Vec3d bearing = Vec3d::Zero();
+            require(camera->unproject_bearing(seed.pixel, bearing, nullptr), "seed bearing failed");
+            // A pure rotation moves a pixel independently of its depth.
+            const Vec2d truth = camera->project_point(T_cur_w.linear() * bearing).first;
+            if (seed.tracked && (seed.pixel_cur - truth).norm() < 1.0) ++accurate;
+        }
+        (prior ? accurate_with : accurate_without) = accurate;
+        if (prior) {
+            require(accurate > static_cast<int>(spawned) / 2, "LK motion prior lost the rotated seeds");
+        }
+    }
+    std::cout << "seeds on target after a 6 deg yaw: prior " << accurate_with << ", no prior " << accurate_without
+              << std::endl;
+    require(accurate_with > 2 * accurate_without, "LK motion prior did not help under rotation");
+}
+
+// After bundle adjustment or a loop correction moves the poses, the motion prior must use the
+// corrected pose of the last image. Re-express the whole map in a world rotated by 8 degrees
+// (keyframe and current pose alike): a tracker told about the correction keeps its seeds on
+// target; one still holding the old pose predicts a shift off by the correction.
+void test_seed_lk_motion_prior_follows_pose_corrections() {
+    const int width = 320;
+    const int height = 240;
+    const double depth = 5.0;
+    auto camera = std::make_shared<PinholeCamera>(make_camera(width, height, 300.0, 300.0, 160.0, 120.0));
+    camera->sensor_type = SensorType::MONOCULAR;
+    cv::Mat kf0_image(height, width, CV_8U);
+    cv::RNG rng(37);
+    rng.fill(kf0_image, cv::RNG::UNIFORM, 0, 255);
+    cv::GaussianBlur(kf0_image, kf0_image, cv::Size(7, 7), 1.5);
+    Eigen::Isometry3d motion = Eigen::Isometry3d::Identity(); // camera motion kf0 -> current
+    motion.linear() = Eigen::AngleAxisd(6.0 * M_PI / 180.0, Vec3d::UnitY()).toRotationMatrix();
+    const cv::Mat cur_image = render_plane(*camera, kf0_image, depth, motion);
+    Eigen::Isometry3d gauge = Eigen::Isometry3d::Identity(); // T_w_new_w_old
+    gauge.linear() = Eigen::AngleAxisd(8.0 * M_PI / 180.0, Vec3d::UnitY()).toRotationMatrix();
+    const Eigen::Isometry3d T_kf_w_new = gauge.inverse();
+    const Eigen::Isometry3d T_cur_w_new = motion * gauge.inverse();
+    const cv::Mat empty;
+
+    int accurate[2] = {0, 0};
+    for (int notified = 0; notified < 2; ++notified) {
+        DirectSlamParams params;
+        params.mode = DirectTrackingMode::SemiDirect;
+        params.lk_max_level = 0;
+        params.seed_lk_motion_prior = true;
+        DirectMap map;
+        DirectKeyframe kf0;
+        kf0.id = 0;
+        kf0.img_id = 0;
+        kf0.pose = CameraPose(Eigen::Isometry3d::Identity());
+        kf0.gray = kf0_image.clone();
+        map.add_keyframe(kf0);
+        std::vector<LivePoint> live;
+        int64_t next_id = 0;
+        TrackerMapState state{map, live, next_id};
+        SemiDirectPoseTracker tracker(camera, params);
+        tracker.on_keyframe(TrackingFrame{kf0_image, empty, empty, 0}, 0, state);
+        require(tracker.seeds().size() > 50, "too few seeds spawned for the pose-correction test");
+        // The correction: the keyframe moves in the new world, and so does the last image (kf0).
+        map.keyframes_mutable()[0].pose = CameraPose(T_kf_w_new);
+        if (notified) tracker.on_pose_corrected(T_kf_w_new);
+        tracker.after_accept(TrackingFrame{cur_image, empty, empty, 1}, T_cur_w_new, state);
+        for (const DepthSeed &seed : tracker.seeds()) {
+            Vec3d bearing = Vec3d::Zero();
+            require(camera->unproject_bearing(seed.pixel, bearing, nullptr), "seed bearing failed");
+            const Vec2d truth = camera->project_point(motion.linear() * bearing).first;
+            if (seed.tracked && (seed.pixel_cur - truth).norm() < 1.0) ++accurate[notified];
+        }
+    }
+    std::cout << "seeds on target after a pose correction: notified " << accurate[1] << ", stale " << accurate[0]
+              << std::endl;
+    require(accurate[1] > 50, "the motion prior lost seeds after a pose correction");
+    require(accurate[1] > 2 * accurate[0], "a stale pose did not hurt the motion prior (test is not sensitive)");
+}
+
+// keyframe_max_rotation_deg and keyframe_max_translation_ratio insert a keyframe once the
+// camera has rotated or moved far enough from the latest keyframe; 0 disables them.
+void test_keyframe_motion_triggers() {
+    const int width = 160;
+    const int height = 120;
+    const double fx = 120.0;
+    const double depth = 2.5;
+    auto camera = std::make_shared<PinholeCamera>(make_camera(width, height, fx, fx, 80.0, 60.0));
+    camera->sensor_type = SensorType::RGBD;
+    cv::Mat reference(height, width, CV_8U);
+    cv::RNG rng(41);
+    rng.fill(reference, cv::RNG::UNIFORM, 0, 255);
+    cv::GaussianBlur(reference, reference, cv::Size(5, 5), 1.2);
+    const cv::Mat depth_image(height, width, CV_32F, cv::Scalar(static_cast<float>(depth)));
+    const auto keyframes_after = [&](const Eigen::Isometry3d &T_cur_ref, double rotation_deg, double ratio,
+                                     double *estimated_deg) {
+        ConfigDict config;
+        config["mode"] = "hybrid";
+        config["num_features"] = 150;
+        config["num_features_tracking"] = 8;
+        config["num_features_tracking_bad"] = 3;
+        config["num_features_needed_for_keyframe"] = 1; // only the motion triggers may fire
+        config["local_ba"] = false;
+        config["keyframe_max_rotation_deg"] = rotation_deg;
+        config["keyframe_max_translation_ratio"] = ratio;
+        DirectSlam slam(camera, config);
+        slam.track(reference, cv::Mat(), depth_image, 0, 0.0);
+        slam.track(render_plane(*camera, reference, depth, T_cur_ref), cv::Mat(), depth_image, 1, 1.0);
+        require(slam.status() != DirectTrackingStatus::Lost, "keyframe trigger test lost tracking");
+        if (estimated_deg) *estimated_deg = Eigen::AngleAxisd(slam.pose().isometry3d().linear()).angle() * 180.0 / M_PI;
+        return slam.map().keyframes().size();
+    };
+    // Roll about the optical axis cannot be mistaken for a translation.
+    Eigen::Isometry3d roll = Eigen::Isometry3d::Identity();
+    roll.linear() = Eigen::AngleAxisd(3.0 * M_PI / 180.0, Vec3d::UnitZ()).toRotationMatrix();
+    double estimated = 0.0;
+    require(keyframes_after(roll, 0.0, 0.0, &estimated) == 1, "a disabled rotation trigger inserted a keyframe");
+    require(estimated > 2.0 && estimated < 4.0, "roll was not estimated");
+    require(keyframes_after(roll, 1.5, 0.0, nullptr) == 2, "rotation past the threshold inserted no keyframe");
+    require(keyframes_after(roll, 6.0, 0.0, nullptr) == 1, "rotation below the threshold inserted a keyframe");
+    // A 0.15 m sideways step at 2.5 m depth is 6% of the median depth.
+    Eigen::Isometry3d step = Eigen::Isometry3d::Identity();
+    step.translation() = Vec3d(-0.15, 0.0, 0.0);
+    require(keyframes_after(step, 0.0, 0.0, nullptr) == 1, "a disabled translation trigger inserted a keyframe");
+    require(keyframes_after(step, 0.0, 0.03, nullptr) == 2, "translation past the threshold inserted no keyframe");
+    require(keyframes_after(step, 0.0, 0.2, nullptr) == 1, "translation below the threshold inserted a keyframe");
+
+    ConfigDict bad;
+    bad["keyframe_max_rotation_deg"] = -1.0;
+    bool rejected = false;
+    try {
+        DirectSlamParams::from_config(bad);
+    } catch (const std::invalid_argument &) {
+        rejected = true;
+    }
+    require(rejected, "a negative keyframe_max_rotation_deg was accepted");
+    bad = ConfigDict();
+    bad["keyframe_max_translation_ratio"] = -0.1;
+    rejected = false;
+    try {
+        DirectSlamParams::from_config(bad);
+    } catch (const std::invalid_argument &) {
+        rejected = true;
+    }
+    require(rejected, "a negative keyframe_max_translation_ratio was accepted");
+}
+
 void test_seed_measurement_from_track() {
     auto camera = std::make_shared<PinholeCamera>(make_camera(160, 120, 140.0, 140.0, 80.0, 60.0));
     DirectSlamParams params;
@@ -1868,6 +2339,9 @@ int main(int argc, char **argv) {
     try {
         if (argc > 1 && std::string(argv[1]) == "--grid-only") {
             test_grid_fast_spreads_corners();
+            test_grid_fast_options();
+            test_grid_fast_constraints_and_wiring();
+            test_config_dict_bool();
             std::cout << "grid FAST tests passed" << std::endl;
             return 0;
         }
@@ -1895,6 +2369,9 @@ int main(int argc, char **argv) {
         test_lift_reference_point_and_warp_rejections();
         test_kannala_brandt_direct_alignment();
         test_grid_fast_spreads_corners();
+        test_grid_fast_options();
+        test_grid_fast_constraints_and_wiring();
+        test_config_dict_bool();
         test_detect_corners_mask_consistency();
         test_lk_and_geometric_pose();
         test_frontend_direct_on_rgbd();
@@ -1905,6 +2382,9 @@ int main(int argc, char **argv) {
         test_semi_direct_tracks_points_from_older_keyframes();
         test_monocular_param_overrides();
         test_seed_measurement_from_track();
+        test_seed_lk_motion_prior();
+        test_seed_lk_motion_prior_follows_pose_corrections();
+        test_keyframe_motion_triggers();
         test_monocular_two_view_initializer();
         test_semi_direct_stereo_and_monocular();
     } catch (const std::exception &error) {

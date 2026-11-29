@@ -98,6 +98,14 @@ DirectSlamParams DirectSlamParams::from_config(const ConfigDict &config, bool mo
     params.grid_cols = block.get("grid_cols", params.grid_cols);
     params.grid_rows = block.get("grid_rows", params.grid_rows);
     params.fast_threshold = block.get("fast_threshold", params.fast_threshold);
+    params.grid_distribution = lower_copy(block.get<std::string>("grid_distribution", params.grid_distribution));
+    if (params.grid_distribution != "quota" && params.grid_distribution != "water_fill" &&
+        params.grid_distribution != "quadtree") {
+        throw std::invalid_argument("DIRECT_SLAM.grid_distribution must be 'quota', 'water_fill', or 'quadtree', got '" +
+                                    params.grid_distribution + "'");
+    }
+    params.grid_pad_cells = block.get("grid_pad_cells", params.grid_pad_cells);
+    params.grid_min_distance = block.get("grid_min_distance", params.grid_min_distance);
     params.fast_nonmax_suppression =
         block.get("fast_nonmax_suppression", params.fast_nonmax_suppression);
     params.corner_subpix = block.get("corner_subpix", params.corner_subpix);
@@ -122,6 +130,10 @@ DirectSlamParams DirectSlamParams::from_config(const ConfigDict &config, bool mo
         block.get("seed_convergence_sigma2", params.seed_convergence_sigma2);
     params.max_seeds = block.get("max_seeds", params.max_seeds);
     params.max_seed_updates = block.get("max_seed_updates", params.max_seed_updates);
+    params.seed_lk_motion_prior = block.get("seed_lk_motion_prior", params.seed_lk_motion_prior);
+    params.keyframe_max_rotation_deg = block.get("keyframe_max_rotation_deg", params.keyframe_max_rotation_deg);
+    params.keyframe_max_translation_ratio =
+        block.get("keyframe_max_translation_ratio", params.keyframe_max_translation_ratio);
     params.init_min_disparity = block.get("init_min_disparity", params.init_min_disparity);
     params.num_features_tracking = block.get("num_features_tracking", params.num_features_tracking);
     params.num_features_tracking_bad =
@@ -150,7 +162,8 @@ DirectSlamParams DirectSlamParams::from_config(const ConfigDict &config, bool mo
         params.pose_iterations < 1 || params.pose_inner_iterations < 1 ||
         !(params.chi2_threshold > 0.0) || !(params.stereo_max_error > 0.0) ||
         params.grid_cols < 1 || params.grid_rows < 1 || params.fast_threshold < 1 ||
-        params.fast_threshold > 255 ||
+        params.fast_threshold > 255 || !(params.grid_min_distance >= 0.0) || !(params.keyframe_max_rotation_deg >= 0.0) ||
+        !(params.keyframe_max_translation_ratio >= 0.0) ||
         (params.corner_subpix && (params.subpixel_window < 3 || params.subpixel_window % 2 == 0)) ||
         params.num_features_tracking_bad < 0 ||
         params.num_features_tracking < params.num_features_tracking_bad ||

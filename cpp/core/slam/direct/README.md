@@ -81,7 +81,7 @@ A new landmark needs a finite depth in `(seed_min_depth, seed_max_depth)` (defau
 
 ## Tracking
 
-`klt` and `hybrid` align each frame to the last accepted image, not to the oldest keyframe. `semi_direct` aligns to the reference keyframe with a planar patch, then refines each feature, and only then runs the reprojection pose. It does not fall back to Lucas–Kanade. The depth filter runs on the tracking thread after an accepted pose. A measured stereo or RGBD corner is still a landmark immediately; a corner without depth, and every monocular corner, is a seed. A monocular map starts from a two-view initialization (LK tracks, essential matrix, triangulation); the status stays `INIT` until it succeeds. Reprojection pose estimation uses PnP RANSAC followed by robust Gauss-Newton and a per-observation chi-square inlier mask. Rejected matches are removed from the live set. A constant-velocity prediction initializes Lucas-Kanade or the photometric pyramid. New corners are added when the live set falls below `num_features_needed_for_keyframe`, and a keyframe is stored with that pose. Keyframes record observations of persistent landmark IDs and trigger local bundle adjustment. With local BA enabled, a keyframe is also inserted every `max_keyframe_interval` frames so that stable tracks continue to constrain the backend. A failed frame reports `LOST`, leaves the last measured pose and map intact, and clears the motion prediction. Subsequent frames can recover against that retained reference. Recovery does not change the world origin; persistent loss needs an explicit reset. Hybrid mode robustly weights photometric residuals and uses the optimized landmark depths. When automatic local BA is disabled, it retains the previous per-frame sensor depth refresh.
+`klt` and `hybrid` align each frame to the last accepted image, not to the oldest keyframe. `semi_direct` aligns to the reference keyframe with a planar patch, then refines each feature, and only then runs the reprojection pose. It does not fall back to Lucas–Kanade. The depth filter runs on the tracking thread after an accepted pose. A measured stereo or RGBD corner is still a landmark immediately; a corner without depth, and every monocular corner, is a seed. A monocular map starts from a two-view initialization (LK tracks, essential matrix, triangulation); the status stays `INIT` until it succeeds. Reprojection pose estimation uses PnP RANSAC followed by robust Gauss-Newton and a per-observation chi-square inlier mask. Rejected matches are removed from the live set. A constant-velocity prediction initializes Lucas-Kanade or the photometric pyramid. New corners are added when the live set falls below `num_features_needed_for_keyframe`, and a keyframe is stored with that pose. Keyframes record observations of persistent landmark IDs and trigger local bundle adjustment. With local BA enabled, a keyframe is also inserted every `max_keyframe_interval` frames so that stable tracks continue to constrain the backend. `keyframe_max_rotation_deg` and `keyframe_max_translation_ratio` also insert a keyframe once the camera has rotated, or moved a fraction of the median scene depth, away from the latest keyframe. `semi_direct` aligns every frame to that keyframe's image, so a keyframe left behind in a turn or at high speed degrades every patch match. A failed frame reports `LOST`, leaves the last measured pose and map intact, and clears the motion prediction. Subsequent frames can recover against that retained reference. Recovery does not change the world origin; persistent loss needs an explicit reset. Hybrid mode robustly weights photometric residuals and uses the optimized landmark depths. When automatic local BA is disabled, it retains the previous per-frame sensor depth refresh.
 
 The backend follows `slamplay/full_slam/vslam`: poses and shared landmarks are optimized together from left/right observations using Levenberg-Marquardt and Huber kernels. This implementation runs synchronously on keyframe insertion, avoiding concurrent map mutation during tracking and Python snapshots. Its active set is the latest `num_active_keyframes` keyframes (default 7), with the oldest pose fixed to remove the gauge freedom. Compared with vslam's distance-based keyframe eviction, this is a chronological window.
 
@@ -106,7 +106,7 @@ Status names reported by `status_name()`:
 
 `settings/KITTI00-02.yaml` selects `hybrid` for stereo and `semi_direct` for monocular input. `settings/KITTI04-12.yaml` and `settings/TUM3.yaml` select `semi_direct` (TUM3 is undistorted RGBD). `settings/TUM_VI.yaml` selects `hybrid`. Rectified TUM-VI is an undistorted pinhole. Native TUM-VI keeps the distorted images: Lucas–Kanade finds the right-image pixel, and the photometric warp uses the Kannala–Brandt Jacobian. A distorted linear pinhole such as TUM1 must be remapped before calling the native frontend; the runner does this automatically for monocular/RGBD input.
 
-Corners come from `detect_corners`. `grid_fast` (the default) splits the image into `grid_cols` by `grid_rows` cells, runs FAST in each cell, and keeps the strongest responses up to a shared quota. Pass a cell list to `detect_grid_fast` to extract only those cells. `gftt` remains the single global Shi-Tomasi detector. Zero pixels in the occupancy mask are skipped, and `border` excludes the image edge. `num_features` is both the detection cap and the live-track target.
+Corners come from `detect_corners`. `grid_fast` (the default) splits the image into `grid_cols` by `grid_rows` cells, runs FAST in each cell, and `grid_distribution` spreads the `num_features` budget: `quota` (default) keeps each cell's strongest corners up to a shared per-cell quota, `water_fill` gives the share a weak cell cannot use to the cells with more corners, and `quadtree` splits the image ORB-SLAM-style (densest regions first) and keeps the strongest corner per leaf. `grid_pad_cells` runs FAST on each cell padded by 4 px, so corners within 3 px of an inner cell edge are found too (the candidates then equal whole-image FAST). `grid_min_distance` (pixels, 0 disables) drops a corner closer than that to a stronger one, across cell edges; the spacing also holds after sub-pixel refinement (a corner refined too close keeps its FAST pixel, or is dropped). Pass a cell list to `detect_grid_fast` to extract only those cells. `gftt` remains the single global Shi-Tomasi detector. Zero pixels in the occupancy mask are skipped, and `border` excludes the image edge. `num_features` is both the detection cap and the live-track target.
 
 ```yaml
 # Tracking mode: klt uses LK + geometry; hybrid adds photometric refinement/fallback.
@@ -123,6 +123,12 @@ DIRECT_SLAM.fast_threshold: 10
 DIRECT_SLAM.fast_nonmax_suppression: true
 DIRECT_SLAM.corner_subpix: true
 DIRECT_SLAM.subpixel_window: 5
+# Grid FAST budget distribution: quota, water_fill, or quadtree.
+DIRECT_SLAM.grid_distribution: quota
+# Detect on each cell padded by 4 px (no blind band along inner cell edges).
+DIRECT_SLAM.grid_pad_cells: false
+# Minimum distance between grid FAST corners, in pixels (0 disables).
+DIRECT_SLAM.grid_min_distance: 0.0
 # LK search-window side length, in pixels at each pyramid level (left/right and temporal).
 DIRECT_SLAM.lk_patch_size: 11
 # Highest zero-based LK pyramid level; 3 means levels 0 through 3.
@@ -149,6 +155,13 @@ DIRECT_SLAM.num_active_keyframes: 7
 DIRECT_SLAM.ba_iterations: 10
 # Force a keyframe after this input-frame ID gap when automatic BA is enabled.
 DIRECT_SLAM.max_keyframe_interval: 10
+# Insert a keyframe once the camera has rotated this many degrees since the latest one (0 disables).
+DIRECT_SLAM.keyframe_max_rotation_deg: 0.0
+# Insert a keyframe once the camera has moved this fraction of the median live-point depth (0 disables).
+DIRECT_SLAM.keyframe_max_translation_ratio: 0.0
+# semi_direct: start each seed's LK search at the pose-predicted pixel (helps in turns). The predicted
+# shift uses the last pose after bundle adjustment and loop corrections.
+DIRECT_SLAM.seed_lk_motion_prior: false
 # RGBD depth sigma (m) = value * max(1, z*z); larger values weaken depth constraints.
 DIRECT_SLAM.ba_depth_sigma: 0.02  # RGBD: sigma(z) = value * max(1, z*z) meters
 ```

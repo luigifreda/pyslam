@@ -47,6 +47,10 @@ class SemiDirectPoseTracker : public PoseTracker {
                                TrackerMapState &state) override;
     void on_keyframe(const TrackingFrame &frame, int keyframe_id, TrackerMapState &state) override;
     void apply_keyframe_scales(const std::vector<double> &scales) override;
+    void on_pose_corrected(const Eigen::Isometry3d &T_last_w) override;
+
+    // Immature depth seeds (read-only; for inspection and tests).
+    const std::vector<DepthSeed> &seeds() const { return seeds_; }
 
   private:
     void spawn_depth_seeds(const TrackingFrame &frame, int keyframe_id, const TrackerMapState &state);
@@ -56,6 +60,8 @@ class SemiDirectPoseTracker : public PoseTracker {
 
     std::vector<DepthSeed> seeds_;
     cv::Mat prev_gray_; // Image in which tracked seeds' pixel_cur lie.
+    Eigen::Isometry3d prev_T_w_ = Eigen::Isometry3d::Identity(); // Pose of prev_gray_ (Tcw).
+    bool has_prev_pose_ = false;
     double prior_sigma2_ = 0.0;
 };
 

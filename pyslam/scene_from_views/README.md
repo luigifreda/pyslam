@@ -18,6 +18,8 @@ This directory contains the implementation of the `scene_from_views` factory, wh
     - [Derived Implementations](#derived-implementations)
     - [Capability Quick Reference](#capability-quick-reference)
     - [Type Enumeration: `SceneFromViewsType`](#type-enumeration-scenefromviewstype)
+    - [Sessions: Views Added Over Time](#sessions-views-added-over-time)
+    - [Lazy Imports](#lazy-imports)
   - [Supported Models and Reference Papers](#supported-models-and-reference-papers)
     - [DUSt3R (Geometric 3D Vision Made Easy)](#dust3r-geometric-3d-vision-made-easy)
     - [MASt3R (Grounding Image Matching in 3D with MASt3R)](#mast3r-grounding-image-matching-in-3d-with-mast3r)
@@ -26,6 +28,7 @@ This directory contains the implementation of the `scene_from_views` factory, wh
     - [VGGT (Visual Geometry Grounded Transformer)](#vggt-visual-geometry-grounded-transformer)
     - [VGGT Robust (Outlier-Aware VGGT)](#vggt-robust-outlier-aware-vggt)
     - [FAST3R](#fast3r)
+    - [SOLV3R (3D Looped Transformer as a Multi-view Solver)](#solv3r-3d-looped-transformer-as-a-multi-view-solver)
   - [Scene Optimization Modules](#scene-optimization-modules)
     - [Overview](#overview)
     - [Available Optimizers](#available-optimizers)
@@ -53,6 +56,7 @@ This directory contains the implementation of the `scene_from_views` factory, wh
     - [Using Optimizer in reconstruct() call](#using-optimizer-in-reconstruct-call)
     - [Using VGGT Robust with outlier rejection](#using-vggt-robust-with-outlier-rejection)
     - [Using FAST3R for large-scale reconstruction](#using-fast3r-for-large-scale-reconstruction)
+    - [Using sessions: incremental and streaming reconstruction](#using-sessions-incremental-and-streaming-reconstruction)
   - [Extending the Framework](#extending-the-framework)
   - [Notes and Best Practices](#notes-and-best-practices)
 
@@ -67,11 +71,11 @@ This directory contains the implementation of the `scene_from_views` factory, wh
 <img src="../../docs/images/scene_from_views/scene_from_views.png" alt="3D Scene From Views" /> 
 </p>
 
-This diagram illustrates the architecture of the *Scene from Views* module, which provides a unified interface for feed-forward 3D scene reconstruction from multiple views. At its core, the `scene_from_views_factory` instantiates specific reconstruction models based on the selected `SceneFromViewsType`, such as `DUST3R`, `MAST3R`, `DEPTH_ANYTHING_V3`, `MVDUST3R`, `VGGT`, `VGGT_ROBUST`, and `FAST3R`.
+This diagram illustrates the architecture of the *Scene from Views* module, which provides a unified interface for feed-forward 3D scene reconstruction from multiple views. At its core, the `scene_from_views_factory` instantiates specific reconstruction models based on the selected `SceneFromViewsType`, such as `DUST3R`, `MAST3R`, `DEPTH_ANYTHING_V3`, `MVDUST3R`, `VGGT`, `VGGT_ROBUST`, `FAST3R`, and `SOLV3R`.
 
-Each type creates a corresponding implementation (e.g., `SceneFromViewsDust3r`, `SceneFromViewsMast3r`, `SceneFromViewsDepthAnythingV3`, `SceneFromViewsMvdust3r`, `SceneFromViewsVggt`, `SceneFromViewsVggtRobust`, `SceneFromViewsFast3r`), all inheriting from a common `SceneFromViewsBase`. This base class implements a unified three-step reconstruction pipeline: `preprocess_images()` prepares input images for the specific model, `infer()` runs model inference, and `postprocess_results()` converts raw model output to a standardized `SceneFromViewsResult` format containing merged point clouds, meshes, camera poses, and optional depth maps or intrinsics, with optional optimizer post-processing.
+Each type creates a corresponding implementation (e.g., `SceneFromViewsDust3r`, `SceneFromViewsMast3r`, `SceneFromViewsDepthAnythingV3`, `SceneFromViewsMvdust3r`, `SceneFromViewsVggt`, `SceneFromViewsVggtRobust`, `SceneFromViewsFast3r`, `SceneFromViewsSolv3r`), all inheriting from a common `SceneFromViewsBase`. This base class implements a unified three-step reconstruction pipeline: `preprocess_images()` prepares input images for the specific model, `infer()` runs model inference, and `postprocess_results()` converts raw model output to a standardized `SceneFromViewsResult` format containing merged point clouds, meshes, camera poses, and optional depth maps or intrinsics, with optional optimizer post-processing.
 
-The module supports both pairwise models (DUSt3R, MASt3R) that process image pairs and perform global alignment, as well as multi-view models (MV-DUSt3R, VGGT, FAST3R) that process multiple views simultaneously in a single forward pass. This modular design enables flexible integration of diverse 3D reconstruction techniques while maintaining a consistent API across different model architectures.
+The module supports both pairwise models (DUSt3R, MASt3R) that process image pairs and perform global alignment, as well as multi-view models (MV-DUSt3R, VGGT, FAST3R) that process multiple views simultaneously in a single forward pass, and the multi-view solver SOLV3R, which refines one state per view over a number of solver calls. On top of the one-shot `reconstruct()`, every model can be driven through a session (`create_session()`) that keeps a reconstruction up to date as views are added over time (see [Sessions](#sessions-views-added-over-time)). This modular design enables flexible integration of diverse 3D reconstruction techniques while maintaining a consistent API across different model architectures.
 
 ### Base Class: `SceneFromViewsBase`
 
@@ -89,6 +93,8 @@ The `SceneFromViewsBase` class (`scene_from_views_base.py`) serves as the abstra
 
 - **Optimizer Post-Processing**: Supports optional scene optimizer post-processing via the `optimizer` parameter in `reconstruct()` or the `apply_optimizer_postprocessing()` method.
 
+- **Sessions**: `create_session(mode="incremental" | "streaming", **kwargs)` returns a `SceneFromViewsSession` for views added over time. The default is the generic `BufferedSession`, which works with every model; a model that can extend its solve natively overrides `create_session()` (see [Sessions](#sessions-views-added-over-time)).
+
 ### Result Structure: `SceneFromViewsResult`
 
 `SceneFromViewsResult` is the class that standardizes the output format across all models, containing:
@@ -100,6 +106,11 @@ The `SceneFromViewsBase` class (`scene_from_views_base.py`) serves as the abstra
 - `point_clouds`: List of per-view point clouds
 - `intrinsics`: List of camera intrinsic matrices (3x3) if available
 - `confidences`: List of confidence maps (H, W) if available
+
+Results returned by `session.result()` also set (they are `None` for a one-shot `reconstruct()`):
+- `view_ids`: stable id of each view, aligned with the per-view lists above
+- `updated_view_ids`: views whose estimate changed in the last session update
+- `poses_at_arrival`: camera-to-world pose of each view when it was first estimated (in streaming, the online answer, which later refinements do not change)
 
 ### Factory Pattern: `scene_from_views_factory`
 
@@ -117,7 +128,7 @@ scene_reconstructor = scene_from_views_factory(
 ```
 
 The factory handles:
-- Dynamic import of model-specific classes
+- Dynamic (lazy) import of model-specific classes: only the selected model's module and dependencies are imported
 - Device management (CPU/CUDA)
 - Parameter passing to model constructors
 - Error handling for missing dependencies
@@ -167,15 +178,22 @@ Each derived class extends `SceneFromViewsBase` and implements the three special
    - Supports confidence-based filtering and automatic camera pose estimation
    - **Note**: Requires significant GPU memory for large image sets
 
+8. **`SceneFromViewsSolv3r`** (`scene_from_views_solv3r.py`)
+   - Wraps SOLV3R (Solv3R: 3D Looped Transformer as a Multi-view Solver)
+   - Solves all views jointly with a looped Transformer block: a fixed number of solver calls (`calls`) or an adaptive stop on the state change (`adaptive_tol`)
+   - Returns camera-to-world poses in the frame of the first view, intrinsics, depth, confidences and world points; no intrinsics needed, no global alignment
+   - Native sessions: `Solv3rIncrementalSession` (new views join the ongoing solve, `refine()` runs more calls) and `Solv3rStreamingSession` (SOLV3R's `StreamingSolver`, bounded window)
+
 ### Capability Quick Reference
 
-- **Feed-forward multi-view reconstruction** (poses + fused geometry directly from images): `SceneFromViewsDust3r`, `SceneFromViewsMast3r`, `SceneFromViewsMvdust3r`, `SceneFromViewsVggt`, `SceneFromViewsVggtRobust`, `SceneFromViewsFast3r`.
+- **Feed-forward multi-view reconstruction** (poses + fused geometry directly from images): `SceneFromViewsDust3r`, `SceneFromViewsMast3r`, `SceneFromViewsMvdust3r`, `SceneFromViewsVggt`, `SceneFromViewsVggtRobust`, `SceneFromViewsFast3r`, `SceneFromViewsSolv3r`.
+- **Views added over time** (incremental / streaming sessions): native in `SceneFromViewsSolv3r`; generic `BufferedSession` for every other model
 - **Large-scale reconstruction** (1000+ images in one pass): `SceneFromViewsFast3r` (designed for processing very large image collections efficiently)
 - **Robust view filtering / outlier rejection**: `SceneFromViewsVggtRobust` (anchor-based attention + cosine scoring; re-runs inference on the survivor set)
 - **Monocular depth pipeline with optional poses/intrinsics**: `SceneFromViewsDepthAnythingV3`
 - **Global alignment optimization stage for merging views** (defaults): `SceneFromViewsDust3r` (dense alignment) and `SceneFromViewsMast3r` (sparse alignment; configurable)
 
-Note that DUSt3R and MASt3R are **pairwise models**: they take two images at a time. They are feed-forward per pair; multi-view reconstruction is then obtained by global alignment / optimization over all pairwise pointmaps. Fast3R, MV-DUSt3R, and VGGT are **multi-view models** that process all images simultaneously in a single forward pass.
+Note that DUSt3R and MASt3R are **pairwise models**: they take two images at a time. They are feed-forward per pair; multi-view reconstruction is then obtained by global alignment / optimization over all pairwise pointmaps. Fast3R, MV-DUSt3R, and VGGT are **multi-view models** that process all images simultaneously in a single forward pass. SOLV3R is a **multi-view solver**: one state per view, refined by the same Transformer block at every call, so a solve can be continued, extended with new views, or partly held fixed.
 
 All models return a standardized `SceneFromViewsResult`; optional outputs (meshes, intrinsics, depth maps, confidences) may be `None` depending on the model.
 
@@ -189,6 +207,49 @@ The `SceneFromViewsType` enum (`scene_from_views_types.py`) defines all supporte
 - `VGGT_ROBUST`
 - `DUST3R`
 - `FAST3R`
+- `SOLV3R`
+
+### Sessions: Views Added Over Time
+
+`reconstruct()` is stateless: it reconstructs a fixed set of images. A session (`scene_from_views_session.py`) keeps the state of one reconstruction while views are added over time, e.g. keyframes of a SLAM run. The reconstructor keeps the model weights, so several sessions can share one model.
+
+```python
+session = reconstructor.create_session("streaming")   # or "incremental"
+for frame in frames:
+    answered = session.add_views([frame])              # ids estimated for the first time by this call
+result = session.result()                               # SceneFromViewsResult, every view so far
+```
+
+**Modes**:
+- `"incremental"`: every view is kept and every estimate can change when views are added. Memory and time per update grow with the number of views.
+- `"streaming"`: bounded window. The first `anchors` views fix the solve and are then held; the latest views are refined; views that leave the window keep their last estimate. Memory and time per update stay bounded.
+
+**Interface** (`SceneFromViewsSession`):
+- `add_views(images, view_ids=None) -> List[int]`: adds views (BGR images, as `reconstruct()` takes) and updates the solve. View ids are stable (default: consecutive integers). It returns the ids estimated for the first time: a session may buffer views until it can answer them (e.g. until the streaming anchors are complete, or `min_views`).
+- `refine(iterations=None) -> List[int]`: extra solver iterations on the current views, when the session supports it.
+- `result(view_ids=None, as_pointcloud=True) -> SceneFromViewsResult`: the current estimate of every view (or of `view_ids`), with `view_ids`, `updated_view_ids` and `poses_at_arrival` set.
+- `reset()`, `view_ids`, `num_views`, and `capabilities` (`SessionCapabilities`: `native`, `bounded_memory`, `refinable`).
+
+**Gauge**: all estimates of a session are in one gauge, the frame and scale of its first estimate. Feed-forward models answer each run in their own gauge (typically the frame of the first image of the batch, at an arbitrary scale), so sessions align each update to the previous estimates with a similarity transform (`fit_sim3_from_poses()`): the rotation is the chordal mean over the overlapping views (defined from a single view), the scale is the median depth ratio of the same views (or the spread of the camera centres when there are no depth maps).
+
+**Implementations**:
+
+| Session | Models | `native` | `bounded_memory` | `refinable` |
+|---|---|---|---|---|
+| `BufferedSession`, incremental | every model (default of `create_session()`) | no | no | no |
+| `BufferedSession`, streaming | every model | no | yes | no |
+| `Solv3rIncrementalSession` | SOLV3R | yes | no | yes |
+| `Solv3rStreamingSession` | SOLV3R | yes | yes | no |
+
+`BufferedSession` re-runs `reconstruct()` on the buffered views (incremental) or on the anchors plus the `window` latest views (streaming), then aligns the run. Its parameters: `anchors=4`, `window=8`, `min_views=1` (use 2 for pairwise models), `align=True`, `keep_dense=True` (False keeps only the pose and intrinsics of the views that left the window), `as_pointcloud=True`; other keyword arguments go to `reconstruct()` (e.g. `optimizer`). A model's `reconstruct()` must return one estimate per input view, in input order.
+
+For SOLV3R, `create_session()` returns the native sessions (pass `native=False` for `BufferedSession`). `Solv3rIncrementalSession` appends the new views to the ongoing solve (`Solv3R.add_views`) and runs `calls` more calls, which also refines the views solved before. `Solv3rStreamingSession` wraps SOLV3R's `StreamingSolver`: presets `"L8"` (default), `"L4"`, `"S4"`, or any `StreamConfig` field as a keyword argument (`anchors`, `recent`, `memory`, `memory_stride`, `calls`, ...). Each frame is answered on arrival (`poses_at_arrival`), and refined until it leaves the recent window (`camera_poses`). These are the same values SOLV3R's own `run_stream()` reports.
+
+**Note**: streaming is designed for video-rate input, where consecutive frames overlap strongly. On the `desk` example of SOLV3R (96 consecutive frames), the L8 streaming trajectory agrees with the offline solve to 0.9% of the trajectory radius. With every 6th frame, the same streaming solve drifts to 73% (SOLV3R's `run_stream()` gives the same result), while the incremental session stays at 0.3%. For sparse views, use the incremental mode.
+
+### Lazy Imports
+
+`pyslam.scene_from_views` and `pyslam.scene_from_views.optimizers` import their names on first access (PEP 562 module `__getattr__`). Importing the package, `SceneFromViewsType` or the factory does not import the model packages, trimesh, or the optimizers; the factory imports only the module of the selected model. Model classes accessed from the package (e.g. `from pyslam.scene_from_views import SceneFromViewsVggt`) are `None` when their dependencies are missing. `SceneFromViewsSolv3r` imports `solv3r` only when it is constructed.
 
 ---
 
@@ -326,6 +387,35 @@ _"VGGT: Visual Geometry Grounded Transformer"_
 **Implementation**: `SceneFromViewsFast3r`
 
 **Note**: Fast3R requires significant GPU memory, especially when processing large numbers of images. The model automatically downloads pre-trained weights from Hugging Face (default: `jedyang97/Fast3R_ViT_Large_512`) or can load from a local checkpoint directory.
+
+### SOLV3R (3D Looped Transformer as a Multi-view Solver)
+
+**Description**: SOLV3R keeps one state per view and updates all states with the same Transformer block at every call. The update has no step index, so a solve can be continued, extended with new views, or partly held fixed. The image encoder and output heads are those of DVLT, kept frozen. The same model runs offline (all views at once), incrementally (views appended to the solve), or in streaming (bounded window).
+
+**Key Features** (as used in this framework):
+- Offline solve with a fixed number of calls (`calls=16`) or an adaptive stop on the relative state change (`adaptive_tol`, e.g. 0.02, bounded by `min_calls` and `max_calls`)
+- Camera-to-world poses in the frame of the first view, intrinsics in pixels at the model resolution, depth, confidences and world points; no intrinsics needed and no global alignment
+- Model resolution: long side 504 (`long_side`), sides multiple of 14, no crop; every view takes the size of the first one
+- Percentile-based confidence filtering of the points (`conf_thres`)
+- Native incremental and streaming sessions (see [Sessions](#sessions-views-added-over-time))
+- bfloat16 inference on CUDA
+
+**Reference Paper**:
+"Solv3R: 3D Looped Transformer as a Multi-view Solver", Kwak, Tagliasacchi, Kagami, Ono, Yi, 2026.
+[Paper](https://arxiv.org/abs/2611.02857) | [Repository](https://github.com/ubc-vision/solv3r) | [Project page](https://ubc-vision.github.io/solv3r/)
+
+**Implementation**: `SceneFromViewsSolv3r` (`scene_from_views_solv3r.py`, depends on `thirdparty/solv3r`, imported through `config_libs.yaml`)
+
+**Note**: the weights (Hugging Face `jgkwak/solv3r`, override with `model_path`: a local `.safetensors` file or a repo id) are downloaded on first use into the Hugging Face cache. The code is Apache-2.0, but the weights are under the NVIDIA License: **non-commercial research and evaluation use only**.
+
+Measured on an RTX A3000 12 GB laptop GPU (`desk` example, 48 frames at 504x378; the GPU was shared with another job, so timings are indicative):
+
+| Mode | Time per frame | Peak VRAM | Trajectory vs offline |
+|---|---|---|---|
+| offline, 16 calls | 302 ms | 1.96 GB | reference |
+| incremental session, groups of 8, 8 calls | 427 ms | 1.98 GB | 0.3% of radius |
+| streaming session, L8 | 473 ms | 1.13 GB | see the streaming note above |
+| streaming session, S4 | 184 ms | 0.89 GB | see the streaming note above |
 
 ---
 
@@ -929,6 +1019,41 @@ result = reconstructor.reconstruct(images)
 
 **Note**: Fast3R requires significant GPU memory. For very large image sets (1000+ images), ensure you have sufficient GPU memory or process images in batches.
 
+### Using sessions: incremental and streaming reconstruction
+
+```python
+from pyslam.scene_from_views import scene_from_views_factory, SceneFromViewsType
+
+reconstructor = scene_from_views_factory(SceneFromViewsType.SOLV3R, device='cuda')
+
+# One-shot solve, with an adaptive number of solver calls
+result = reconstructor.reconstruct(images, adaptive_tol=0.02)
+
+# Incremental: new views join the solve, previous views are refined too
+session = reconstructor.create_session("incremental", calls=8)
+session.add_views(images[:8])
+session.add_views(images[8:12])
+session.refine(4)                              # 4 more solver calls on all views
+result = session.result()
+print(result.view_ids, result.updated_view_ids)
+
+# Streaming: bounded window, every frame answered on arrival (after the anchors)
+session = reconstructor.create_session("streaming", config="L8")
+for frame in video_frames:
+    for view_id in session.add_views([frame]):
+        print("answered", view_id)
+result = session.result()
+online_poses = result.poses_at_arrival         # poses as answered online
+refined_poses = result.camera_poses            # refined until the frame left the recent window
+
+# Any other model: generic session (re-runs reconstruct() and aligns the runs)
+vggt = scene_from_views_factory(SceneFromViewsType.VGGT, device='cuda')
+session = vggt.create_session("streaming", anchors=4, window=8)
+for frame in video_frames:
+    session.add_views([frame])
+result = session.result()
+```
+
 ---
 
 ## Extending the Framework
@@ -1005,9 +1130,13 @@ To add a new reconstruction model:
 
 2. **Add the model type** to `SceneFromViewsType` enum
 
-3. **Register in factory** by adding a case in `scene_from_views_factory()`
+3. **Register in factory** by adding a case in `scene_from_views_factory()`, importing the module inside the branch
 
-4. **Follow the interface** defined by `SceneFromViewsBase` to ensure compatibility
+4. **Register in the package** by adding the class to `_BACKENDS` in `__init__.py` (lazy import: keep heavy imports out of module scope)
+
+5. **Follow the interface** defined by `SceneFromViewsBase` to ensure compatibility
+
+6. **Optional, sessions**: the generic `BufferedSession` works as soon as `reconstruct()` returns one estimate per input view, in input order. If the model can extend a solve natively, subclass `SceneFromViewsSession`, implement `add_views()` (and `refine()` if supported), and override `create_session()` (see `scene_from_views_solv3r.py`)
 
 ---
 
@@ -1031,6 +1160,8 @@ To add a new reconstruction model:
 - **Backward compatibility**: The name `"global_aligner"` is still supported as an alias for `"dense_scene_optimizer"` for backward compatibility.
 
 - **Camera poses**: All models return camera poses as camera-to-world (c2w) transformation matrices (4x4).
+
+- **Sessions**: estimates are in the gauge of the session's first estimate. Use `poses_at_arrival` to evaluate online behavior, and `camera_poses` for the latest estimates.
 
 - **Point clouds and meshes**: All results are in world coordinates.
 
