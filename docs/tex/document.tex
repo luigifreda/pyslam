@@ -183,7 +183,7 @@ Beyond SLAM, pySLAM also provides a unified \textit{ScenefromViews} architecture
 
 Together, these capabilities position pySLAM as a powerful research toolkit -- aiming to be a ``Swiss army knife`` for SLAM development, evaluation, and education. By streamlining reproducibility, supporting modular experimentation, and lowering the technical threshold for entry, pySLAM addresses some of the most persistent challenges in contemporary SLAM research.
 
-The remainder of this document is organized as follows. Section~\ref{main-features} summarizes the main features of the framework, and Section~\ref{related-work} relates pySLAM to prior SLAM systems and to the methods it integrates. Section~\ref{sec:architecture} describes the system architecture: the indirect (feature-based) pipeline and its main components, the direct and semi-direct pipeline, the C++ core, the camera models, and the Scene from Views module. Section~\ref{supported-components-and-models} lists the supported components and models. Section~\ref{evaluating-slam} presents the evaluation tools, the results obtained on TUM, EuRoC, and KITTI, the automated test suite, and an initial validation of the camera models on TUM-VI. Section~\ref{conclusions} concludes and outlines future work. Appendix~\ref{usage} describes how to run the main tools, Appendix~\ref{configuration} how to configure datasets and cameras, and Appendix~\ref{visual-models-appendix} how to install the visual models and set their runtime options.
+The remainder of this document is organized as follows. Section~\ref{main-features} summarizes the main features of the framework, and Section~\ref{related-work} relates pySLAM to prior SLAM systems and to the methods it integrates. Section~\ref{sec:architecture} describes the system architecture: the indirect (feature-based) pipeline and its main components, the direct and semi-direct pipeline, the C++ core, the camera models, and the Scene from Views module. Section~\ref{supported-components-and-models} lists the supported components and models. Section~\ref{evaluating-slam} presents the evaluation tools, the results obtained on TUM, EuRoC, and KITTI, the automated test suite, an initial validation of the camera models on TUM-VI, and an evaluation of the Scene from Views sessions on TUM. Section~\ref{conclusions} concludes and outlines future work. Appendix~\ref{usage} describes how to run the main tools, Appendix~\ref{configuration} how to configure datasets and cameras, and Appendix~\ref{visual-models-appendix} how to install the visual models and set their runtime options.
 
 
 \section{Main Features}\label{main-features}
@@ -1399,12 +1399,43 @@ Final keyframes / map points & 48 / 2141 & 54 / 2417 \\
 
 These are exploratory measurements on a short segment, not a controlled benchmark: timings include warm-up and logging, and full-sequence drift, loop closing, the remaining TUM-VI sequences, and the Python and GTSAM paths on real data remain to be evaluated.
 
+\hypertarget{scene-from-views-sessions-evaluation}{%
+\subsection{Scene from Views Sessions on TUM}\label{scene-from-views-sessions-evaluation}}
+
+The sessions of Sect.~\ref{scene-from-views} were run on the full TUM RGB-D \texttt{fr1\_desk} sequence (20.4\,s, 9.4\,m of fast hand-held motion with motion blur), at 15\,Hz (every second frame, 307 frames) and at 5\,Hz (every sixth frame, 103 frames). Only the camera poses were scored: ATE RMSE against ground truth after a Sim(3) alignment of the camera centres. The online ATE uses the pose of each frame when it was first answered. All runs used an RTX A3000 12\,GB laptop GPU, one process per method; timings include pre- and post-processing and are indicative. Table~\ref{tab:sfv_sessions_tum} summarizes the results.
+
+\begin{table}[!ht]
+\centering
+\caption{TUM \texttt{fr1\_desk}: Scene from Views sessions. ATE RMSE after Sim(3) alignment, with the maximum error in parentheses. \textit{BS}: generic \texttt{BufferedSession} ($a$ anchors, window $w$). OOM: out of memory on 12\,GB.}
+\label{tab:sfv_sessions_tum}
+\fontsize{8pt}{9.6pt}\selectfont
+\begin{tabular}{llrrrrr}
+\toprule
+Input & Method & ATE [cm] & Online ATE [cm] & Rot. [deg] & ms/frame & VRAM [GB] \\
+\midrule
+15\,Hz & SOLV3R streaming L8 & 2.5 (6.2) & 2.6 & 1.60 & 1303 & 1.93 \\
+15\,Hz & SOLV3R streaming S4 & 3.1 (8.2) & 4.2 & 1.47 & 643 & 1.59 \\
+15\,Hz & VGGT + BS, $a{=}4$, $w{=}8$ & 79.5 (167.5) & 81.3 & 50.6 & 10129 & 7.07 \\
+\midrule
+5\,Hz & SOLV3R offline & 1.8 (4.7) & -- & 1.13 & 772 & 3.62 \\
+5\,Hz & SOLV3R incremental & 1.8 (4.6) & -- & 1.11 & 2050 & 3.64 \\
+5\,Hz & SOLV3R streaming L8 & 3.0 (7.1) & 3.1 & 2.06 & 953 & 1.25 \\
+5\,Hz & SOLV3R streaming S4 & 6.0 (21.5) & 9.0 & 2.06 & 420 & 1.05 \\
+5\,Hz & VGGT offline & OOM & -- & -- & -- & -- \\
+5\,Hz & VGGT + BS, $a{=}4$, $w{=}8$ & 80.7 (181.8) & 81.7 & 38.8 & 8574 & 6.86 \\
+5\,Hz & VGGT + BS, $a{=}1$, $w{=}11$ & 8.5 (78.4) & 5.7 & 2.38 & 7948 & 6.86 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The native SOLV3R streaming session keeps its error flat over the sequence: with the L8 preset, the ATE is 2.1\,cm after 50 frames and 2.5\,cm after 307 frames. On sparser input, streaming loses accuracy (S4 at 5\,Hz), while the offline solve and the incremental session reach 1.8\,cm. On 307 frames, both run out of memory, since the solve attends over all views. The generic buffered session with four anchors breaks 6.7\,s into the sequence, at the fastest motion. The anchors no longer overlap the window, VGGT returns a wrong solve, and every later run is aligned to it. With a single anchor, now the default, the trajectory holds, with a median error of 2.6\,cm and one outlier frame that the session keeps once the frame leaves the window. VGGT was run with its aggregator in bf16, since its fp32 weights fit only about six frames on this GPU. The buffered session is therefore a fallback for models without a native session, at the cost of a full reconstruction per update, rather than a SLAM front-end. These are single-sequence measurements; other sequences, keyframe-rate input from a SLAM run, and outlier rejection in the session alignment remain to be evaluated.
+
 \hypertarget{conclusions}{%
 \section{Conclusions and Future Work}\label{conclusions}}
 
 This document presented pySLAM, an open-source framework for visual SLAM that combines a sparse SLAM core, available in both Python and C++, and a C++ direct and semi-direct SLAM pipeline with interchangeable local features, loop detectors, depth estimators, semantic segmentation models, volumetric integrators, and feed-forward multi-view reconstruction models. A unified dataset interface, automated evaluation scripts, and a regression test suite make it possible to compare these components within a complete pipeline and across more than fifteen dataset types. The framework is intended as a research and teaching platform rather than a real-time system.
 
-Several directions remain open. Inertial and LiDAR measurements are not yet integrated. Object-level mapping is under development. For the camera models, wide fields of view beyond $180^\circ$ still need to be validated in initialization and Sim(3) estimation, and the native fisheye pipeline needs a full-sequence evaluation on TUM-VI and other fisheye datasets.
+Several directions remain open. Inertial and LiDAR measurements are not yet integrated. Object-level mapping is under development. For the camera models, wide fields of view beyond $180^\circ$ still need to be validated in initialization and Sim(3) estimation, and the native fisheye pipeline needs a full-sequence evaluation on TUM-VI and other fisheye datasets. For the Scene from Views sessions, the generic buffered session needs outlier rejection in its alignment, and the sessions remain to be evaluated as a front-end on SLAM keyframes.
 
 %\hypertarget{Comparison pySLAM vs ORB-SLAM3}{%
 %\section{Comparison pySLAM vs ORB-SLAM3}\label{comparison-pySLAM-ORBSLAM3}}
