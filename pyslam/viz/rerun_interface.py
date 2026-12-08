@@ -540,7 +540,7 @@ class Rerun:
             frame_time_ns: The timestamp of the scalar sequence.
             scalar_data: The scalar data.
         """
-        rr.set_time_nanos("time", frame_time_ns)
+        rr.set_time("time", timestamp=np.datetime64(int(frame_time_ns), "ns"))
         rr.log(topic, rr.Scalars(scalar_data))
 
     @staticmethod
@@ -575,7 +575,7 @@ class Rerun:
         """
         if adjust_rgb:
             img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-        rr.set_time_nanos("time", frame_time_ns)
+        rr.set_time("time", timestamp=np.datetime64(int(frame_time_ns), "ns"))
         if Rerun.img_compress:
             rr.log(topic, rr.Image(img).compress(jpeg_quality=Rerun.img_compress_jpeg_quality))
         else:
