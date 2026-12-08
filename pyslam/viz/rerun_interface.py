@@ -105,7 +105,12 @@ class Rerun:
         Rerun.init(img_compress)
         if Rerun.is_z_up:
             rr.log("/world", rr.ViewCoordinates.RIGHT_HAND_Z_UP, static=True)
-            rr.log("/world", rr.Transform3D(translation=[0, 0, 0], from_parent=True))
+            rr.log(
+                "/world",
+                rr.Transform3D(
+                    translation=[0, 0, 0], relation=rr.TransformRelation.ChildFromParent
+                ),
+            )
         else:
             rr.log("/world", rr.ViewCoordinates.RDF, static=True)  # X=Right, Y=Down, Z=Forward
             Rerun.log_3d_grid_plane()
@@ -178,7 +183,6 @@ class Rerun:
             rr.Transform3D(
                 translation=[0.0, -Rerun.chase_cam_up, -Rerun.chase_cam_back],
                 mat3x3=R,
-                from_parent=False,
             ),
             # The chase pinhole is only a viewpoint for the eye: hide its axes and shrink its
             # frustum to nothing. Otherwise the viewer draws them right in front of the eye and,
@@ -232,7 +236,7 @@ class Rerun:
 
         if Rerun.is_z_up:
             # Log camera pose in Z-up coordinates
-            rr.log("/world/camera", rr.Transform3D(translation=t, mat3x3=R, from_parent=False))
+            rr.log("/world/camera", rr.Transform3D(translation=t, mat3x3=R))
             rr.log("/world/camera", rr.ViewCoordinates.RIGHT_HAND_Z_UP, static=True)
         else:
             # Log camera pose in RDF coordinates
@@ -241,7 +245,6 @@ class Rerun:
                 rr.Transform3D(
                     translation=t,
                     mat3x3=R,  # R * Rerun.current_camera_view_scale,
-                    from_parent=False,
                 ),
             )
             rr.log(
@@ -251,7 +254,7 @@ class Rerun:
         # Attach image to camera in the scene graph
         rr.log(
             "/world/camera/image",
-            rr.Transform3D(translation=[0, 0, 0], from_parent=True),
+            rr.Transform3D(translation=[0, 0, 0], relation=rr.TransformRelation.ChildFromParent),
         )
 
         # Log camera intrinsics
@@ -405,7 +408,7 @@ class Rerun:
         topic_name = "world/camara_poses/camera_" + str(frame_id)
         R = pose[:3, :3]
         t = pose[:3, 3]
-        rr.log(topic_name, rr.Transform3D(translation=t, mat3x3=R, from_parent=False))
+        rr.log(topic_name, rr.Transform3D(translation=t, mat3x3=R))
 
         a = camera.width / camera.height
         w = a * size
@@ -507,7 +510,7 @@ class Rerun:
         rr.set_time("frame_id", sequence=frame_id)
         rr.log(
             world_path,
-            rr.Transform3D(translation=t, mat3x3=R, from_parent=False),
+            rr.Transform3D(translation=t, mat3x3=R),
         )
 
     # ===================================================================================
