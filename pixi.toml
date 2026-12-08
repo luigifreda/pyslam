@@ -100,7 +100,7 @@ cuda-toolkit = "12.8.*"
 cudnn = "9.*"
 #
 metis = "*"
-rerun-sdk = "*"
+rerun-sdk = ">=0.45"
 rattler-build = "*"
 fast-pytorch-kmeans = "*"
 timm = "*"
