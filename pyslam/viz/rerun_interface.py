@@ -82,6 +82,20 @@ class Rerun:
             Printer.orange("ERROR: " + str(e))
         return result
 
+    @staticmethod
+    def _set_time_ns(time_ns) -> None:
+        """
+        Set the "time" timeline.
+
+        Dataset times are either since the Unix epoch (TUM, EuRoC, live cameras) or since
+        the start of the sequence (KITTI, videos, and datasets timed as frame_id * Ts).
+        """
+        time_ns = int(time_ns)
+        if time_ns < 10**18:  # before 2001, so a time since the start of the sequence
+            rr.set_time("time", duration=np.timedelta64(time_ns, "ns"))
+        else:
+            rr.set_time("time", timestamp=np.datetime64(time_ns, "ns"))
+
     # ===================================================================================
     # Init
     # ===================================================================================
@@ -457,7 +471,7 @@ class Rerun:
         if points.shape[1] != 3:
             raise ValueError("Points should have shape (N, 3)")
 
-        rr.set_time("time", timestamp=timestamp)
+        Rerun._set_time_ns(timestamp * 1e9)
 
         if pose is not None:
             # Apply pose transformation
@@ -540,7 +554,7 @@ class Rerun:
             frame_time_ns: The timestamp of the scalar sequence.
             scalar_data: The scalar data.
         """
-        rr.set_time("time", timestamp=np.datetime64(int(frame_time_ns), "ns"))
+        Rerun._set_time_ns(frame_time_ns)
         rr.log(topic, rr.Scalars(scalar_data))
 
     @staticmethod
@@ -575,7 +589,7 @@ class Rerun:
         """
         if adjust_rgb:
             img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-        rr.set_time("time", timestamp=np.datetime64(int(frame_time_ns), "ns"))
+        Rerun._set_time_ns(frame_time_ns)
         if Rerun.img_compress:
             rr.log(topic, rr.Image(img).compress(jpeg_quality=Rerun.img_compress_jpeg_quality))
         else:
