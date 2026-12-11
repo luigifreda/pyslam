@@ -635,7 +635,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-64/readline-8.3-h853b02a_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/referencing-0.37.0-pyhcf101f3_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/requests-2.32.5-pyhd8ed1ab_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-64/rerun-sdk-0.45.0-py311h722e17b_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/rerun-sdk-0.46.0-py311h722e17b_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/retrying-1.4.2-pyhe01879c_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/rfc3339-validator-0.1.4-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/rfc3986-validator-0.1.1-pyh9f0ad1d_0.tar.bz2
@@ -9050,10 +9050,10 @@ packages:
   license_family: APACHE
   size: 59263
   timestamp: 1755614348400
-- conda: https://conda.anaconda.org/conda-forge/linux-64/rerun-sdk-0.45.0-py311h722e17b_0.conda
+- conda: https://conda.anaconda.org/conda-forge/linux-64/rerun-sdk-0.46.0-py311h722e17b_0.conda
   noarch: python
-  sha256: 22a3b4012f5e1e921930f7a680cbe54503097807716c1c6b907b1c60fc8e1100
-  md5: 0e6adc29d33ca5875c6fc4cc5f35210a
+  sha256: 899ce90bff241664c2cafd7ddf97b6f4e324be21cc79144928fd25c08db6ea94
+  md5: b9f9680ae92f9d2890e9e7418d0cdc9a
   depends:
   - python
   - attrs >=23.1.0
@@ -9065,17 +9065,17 @@ packages:
   - psutil >=7.0
   - pyarrow >=18.0.0
   - typing_extensions >=4.5
+  - libstdcxx >=15
   - libgcc >=15
   - __glibc >=2.17,<3.0.a0
-  - libstdcxx >=15
+  - libudev1 >=257.13
   - _python_abi3_support 1.*
   - cpython >=3.11
-  - libudev1 >=257.13
   constrains:
   - __glibc >=2.17
   license: MIT OR Apache-2.0
-  size: 156075884
-  timestamp: 1796320319031
+  size: 158370838
+  timestamp: 1796967253688
 - conda: https://conda.anaconda.org/conda-forge/noarch/retrying-1.4.2-pyhe01879c_0.conda
   sha256: 7a10527962d2ca2cf936872ef58d4b622b1d1d1703e1d6396d0673fd9f883c7f
   md5: 128b46a47ea164f9a8659cb6da2f3555
