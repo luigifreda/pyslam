@@ -54,7 +54,7 @@ dependencies = [
   "ujson",
   "jinja2",
   "timm",
-  "rerun-sdk>=0.27",
+  "rerun-sdk>=0.45",
   "einops",
   "fast-pytorch-kmeans",
   "pyflann-py3",

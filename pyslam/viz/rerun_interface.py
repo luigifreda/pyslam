@@ -82,6 +82,20 @@ class Rerun:
             Printer.orange("ERROR: " + str(e))
         return result
 
+    @staticmethod
+    def _set_time_ns(time_ns) -> None:
+        """
+        Set the "time" timeline.
+
+        Dataset times are either since the Unix epoch (TUM, EuRoC, live cameras) or since
+        the start of the sequence (KITTI, videos, and datasets timed as frame_id * Ts).
+        """
+        time_ns = int(time_ns)
+        if time_ns < 10**18:  # before 2001, so a time since the start of the sequence
+            rr.set_time("time", duration=np.timedelta64(time_ns, "ns"))
+        else:
+            rr.set_time("time", timestamp=np.datetime64(time_ns, "ns"))
+
     # ===================================================================================
     # Init
     # ===================================================================================
@@ -105,7 +119,12 @@ class Rerun:
         Rerun.init(img_compress)
         if Rerun.is_z_up:
             rr.log("/world", rr.ViewCoordinates.RIGHT_HAND_Z_UP, static=True)
-            rr.log("/world", rr.Transform3D(translation=[0, 0, 0], from_parent=True))
+            rr.log(
+                "/world",
+                rr.Transform3D(
+                    translation=[0, 0, 0], relation=rr.TransformRelation.ChildFromParent
+                ),
+            )
         else:
             rr.log("/world", rr.ViewCoordinates.RDF, static=True)  # X=Right, Y=Down, Z=Forward
             Rerun.log_3d_grid_plane()
@@ -178,7 +197,6 @@ class Rerun:
             rr.Transform3D(
                 translation=[0.0, -Rerun.chase_cam_up, -Rerun.chase_cam_back],
                 mat3x3=R,
-                from_parent=False,
             ),
             # The chase pinhole is only a viewpoint for the eye: hide its axes and shrink its
             # frustum to nothing. Otherwise the viewer draws them right in front of the eye and,
@@ -232,7 +250,7 @@ class Rerun:
 
         if Rerun.is_z_up:
             # Log camera pose in Z-up coordinates
-            rr.log("/world/camera", rr.Transform3D(translation=t, mat3x3=R, from_parent=False))
+            rr.log("/world/camera", rr.Transform3D(translation=t, mat3x3=R))
             rr.log("/world/camera", rr.ViewCoordinates.RIGHT_HAND_Z_UP, static=True)
         else:
             # Log camera pose in RDF coordinates
@@ -241,7 +259,6 @@ class Rerun:
                 rr.Transform3D(
                     translation=t,
                     mat3x3=R,  # R * Rerun.current_camera_view_scale,
-                    from_parent=False,
                 ),
             )
             rr.log(
@@ -251,7 +268,7 @@ class Rerun:
         # Attach image to camera in the scene graph
         rr.log(
             "/world/camera/image",
-            rr.Transform3D(translation=[0, 0, 0], from_parent=True),
+            rr.Transform3D(translation=[0, 0, 0], relation=rr.TransformRelation.ChildFromParent),
         )
 
         # Log camera intrinsics
@@ -405,7 +422,7 @@ class Rerun:
         topic_name = "world/camara_poses/camera_" + str(frame_id)
         R = pose[:3, :3]
         t = pose[:3, 3]
-        rr.log(topic_name, rr.Transform3D(translation=t, mat3x3=R, from_parent=False))
+        rr.log(topic_name, rr.Transform3D(translation=t, mat3x3=R))
 
         a = camera.width / camera.height
         w = a * size
@@ -454,7 +471,7 @@ class Rerun:
         if points.shape[1] != 3:
             raise ValueError("Points should have shape (N, 3)")
 
-        rr.set_time("time", timestamp=timestamp)
+        Rerun._set_time_ns(timestamp * 1e9)
 
         if pose is not None:
             # Apply pose transformation
@@ -507,7 +524,7 @@ class Rerun:
         rr.set_time("frame_id", sequence=frame_id)
         rr.log(
             world_path,
-            rr.Transform3D(translation=t, mat3x3=R, from_parent=False),
+            rr.Transform3D(translation=t, mat3x3=R),
         )
 
     # ===================================================================================
@@ -537,7 +554,7 @@ class Rerun:
             frame_time_ns: The timestamp of the scalar sequence.
             scalar_data: The scalar data.
         """
-        rr.set_time_nanos("time", frame_time_ns)
+        Rerun._set_time_ns(frame_time_ns)
         rr.log(topic, rr.Scalars(scalar_data))
 
     @staticmethod
@@ -572,7 +589,7 @@ class Rerun:
         """
         if adjust_rgb:
             img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-        rr.set_time_nanos("time", frame_time_ns)
+        Rerun._set_time_ns(frame_time_ns)
         if Rerun.img_compress:
             rr.log(topic, rr.Image(img).compress(jpeg_quality=Rerun.img_compress_jpeg_quality))
         else:
