@@ -127,7 +127,14 @@ class SceneFromViewsMast3r(SceneFromViewsBase):
 
         from pyslam.visual_models.legacy_weights import ensure_legacy_weights
 
-        self.model = AsymmetricMASt3R.from_pretrained(ensure_legacy_weights(model_path)).to(self.device)
+        # The checkpoint stores its training args as an argparse.Namespace, which torch.load
+        # (weights_only=True by default since PyTorch 2.6) refuses unless it is allowlisted.
+        import argparse
+
+        with torch.serialization.safe_globals([argparse.Namespace]):
+            self.model = AsymmetricMASt3R.from_pretrained(ensure_legacy_weights(model_path)).to(
+                self.device
+            )
         self.inference_size = inference_size
         self.min_conf_thr = min_conf_thr
         self.scenegraph_type = scenegraph_type
@@ -490,6 +497,7 @@ class SceneFromViewsMast3r(SceneFromViewsBase):
         # Build intrinsics list
         intrinsics_list = []
         for i, focal in enumerate(focals):
+            focal = float(np.asarray(focal).reshape(-1)[0])  # a focal may come as a 1-element array
             K = np.eye(3)
             K[0, 0] = focal
             K[1, 1] = focal

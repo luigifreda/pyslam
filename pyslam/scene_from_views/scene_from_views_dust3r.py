@@ -654,6 +654,7 @@ class SceneFromViewsDust3r(SceneFromViewsBase):
         # Build intrinsics list
         intrinsics_list = []
         for i, focal in enumerate(focals):
+            focal = float(np.asarray(focal).reshape(-1)[0])  # a focal may come as a 1-element array
             K = np.eye(3)
             K[0, 0] = focal
             K[1, 1] = focal
