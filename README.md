@@ -196,8 +196,10 @@ See the demo **video** for release v2.10.0
 
 * `main_scene_from_views.py` infers 3D scenes from multiple images using models like DUSt3R, Mast3r, MV-DUSt3R, VGGT, Robust VGGT, DepthFromAnythingV3, Fast3R, and SOLV3R (see [here](#feed-forward-inference-of-3d-scenes-from-multiple-image-views)).  
 
+
+**Evaluation**:
 * `main_evaluation_slam.py` enables automated SLAM evaluation by executing `main_slam.py` across a collection of datasets and configuration presets (see [here](#evaluating-slam)).
-  
+
 * `main_evaluation_scene_from_views.py` evaluates the scene-from-views models on datasets with ground truth: camera poses and 3D reconstruction accuracy (see [here](#evaluating-scene-from-views-models)).
 
 Other usage scripts are in the `examples` folder. Automated checks are in `tests`; see [tests/README.md](./tests/README.md).
@@ -377,7 +379,7 @@ python main_slam_direct.py -c config.yaml
 python main_slam_direct.py -c config.yaml --headless --max-frames 100
 ```
 
-`DIRECT_SLAM.mode` selects `klt` (Lucas-Kanade tracks + reprojection-error pose), `hybrid` (`klt` plus sparse photometric refinement and fallback), or `semi_direct` (planar-patch alignment, per-feature alignment, and inverse-depth seeds estimated with the SVO depth filter). `--mode` overrides it for a run. `direct` remains an alias of `hybrid`. Camera settings can select that with `DIRECT_SLAM.monocular.mode` without changing the stereo mode, and `--mode` overrides both. Monocular loop closing applies a Sim(3) correction. Local BA is enabled by default and `--no-local-ba` disables automatic solves. Loop closing follows `Parameters.kUseLoopClosing` (enabled by default) and `--no-loop-closing` skips it. Details and configuration comments are in the [direct-SLAM guide](./docs/direct_slam.md) and [C++ component README](./cpp/core/slam_direct/README.md).
+`DIRECT_SLAM.mode` selects `klt` (Lucas-Kanade tracks + reprojection-error pose), `hybrid` (`klt` plus sparse photometric refinement and fallback), or `semi_direct` (planar-patch alignment, per-feature alignment, and inverse-depth seeds estimated with the SVO depth filter). `--mode` overrides it for a run. `direct` remains an alias of `hybrid`. Monocular input is accepted only for `semi_direct`. Camera settings can select that with `DIRECT_SLAM.monocular.mode` without changing the stereo mode, and `--mode` overrides both. Monocular loop closing applies a Sim(3) correction. Local BA is enabled by default and `--no-local-ba` disables automatic solves. Loop closing follows `Parameters.kUseLoopClosing` (enabled by default) and `--no-loop-closing` skips it. Details and configuration comments are in the [direct-SLAM guide](./docs/direct_slam.md) and [C++ component README](./cpp/core/slam_direct/README.md).
 
 --- 
 
