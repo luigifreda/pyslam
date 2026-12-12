@@ -254,7 +254,7 @@ Once you completed the install procedure you can jump the [usage section](#usage
 
 ### Main requirements
 
-* Python **3.11.9**
+* Python **3.12.11**
 * OpenCV >=4.10 (see [below](#how-to-install-non-free-opencv-modules))
 * PyTorch >=2.3.1
 * Tensorflow >=2.13.1

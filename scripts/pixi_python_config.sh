@@ -12,7 +12,7 @@
 #
 # After sourcing, the following variables are available:
 #   - PIXI_PYTHON: Path to pixi Python executable
-#   - PIXI_PYTHON_VERSION: Python version (e.g., "3.11")
+#   - PIXI_PYTHON_VERSION: Python version (e.g., "3.12")
 #   - PIXI_PYTHON_SITE_PACKAGES: Path to Python site-packages directory
 #   - PYTHON_EXECUTABLE: Alias for PIXI_PYTHON (for compatibility)
 #   - PYTHON_VERSION: Alias for PIXI_PYTHON_VERSION (for compatibility)

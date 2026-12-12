@@ -7,7 +7,7 @@ version = "2.15.0"
 preview = ["pixi-build"]
 
 [dependencies]
-python = "==3.11.9"
+python = "==3.12.11"
 pip = ">=25.1.1,<26"
 absl-py = "*"
 astor = "*"

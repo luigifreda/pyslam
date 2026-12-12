@@ -7,7 +7,7 @@ set -e
 
 # --- Input arguments with defaults ---
 ENV_NAME="${1:-mypyenv}"
-PY_VERSION="${2:-3.11.9}"
+PY_VERSION="${2:-3.12.11}"
 
 echo "=== pyenv Python Environment Setup ==="
 echo "Virtualenv Name : $ENV_NAME"

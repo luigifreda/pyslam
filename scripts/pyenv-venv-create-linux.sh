@@ -20,7 +20,7 @@ STARTING_DIR=`pwd`
 cd "$ROOT_DIR"
 
 export ENV_NAME="${1:-pyslam}"  # get the first input if any, otherwise use 'pyslam' as default name
-export PYSLAM_PYTHON_VERSION="${2:-3.11.9}"  # Default Python version
+export PYSLAM_PYTHON_VERSION="${2:-3.12.11}"  # Default Python version
 
 
 ENVS_PATH=~/.python/venvs  # path where to group virtual environments 
