@@ -1,6 +1,7 @@
 import sys
 import os
 import cv2
+import numpy as np
 import torch
 
 import pyslam.config as config
@@ -19,10 +20,21 @@ kVerbose = True
 
 def convert_superpts_to_keypoints(pts, scores, size=1):
     kps = []
-    if pts is not None:
-        # convert matrix [Nx2] of pts into list of keypoints
-        kps = [cv2.KeyPoint(int(p[0]), int(p[1]), size=size, response=1) for p in pts]
+    if pts is not None and len(pts) > 0:
+        # convert matrix [Nx2] of pts into list of keypoints, keeping sub-pixel coordinates
+        # (a former int() truncation moved keypoints by up to 1 px towards the origin)
+        kps = list(cv2.KeyPoint.convert(np.ascontiguousarray(pts, dtype=np.float32).reshape(-1, 2),
+                                        size=float(size), response=1.0))
     return kps
+
+
+def xfeat_to_opencv_coordinates(pts, height, width):
+    """XFeat detects on the image resized to multiples of 32 and rescales the integer pixel indices
+    by s = W / W' (x * s). With pixel centers at integers (OpenCV), index x maps to (x + 0.5) * s - 0.5,
+    i.e. x * s + 0.5 * (s - 1): at most a few hundredths of a pixel, applied for exactness."""
+    sw = width / float((width // 32) * 32)
+    sh = height / float((height // 32) * 32)
+    return pts + np.array([0.5 * (sw - 1.0), 0.5 * (sh - 1.0)], dtype=np.float32)
 
 
 def transpose_des(des):
@@ -72,6 +84,7 @@ class XFeat2D(BaseFeature2D):
             # self.frameFloat  = (frame.astype('float32') / 255.)
             current = CVWrapper(self.xfeat).detectAndCompute(frame)
             kpts, descs = current["keypoints"].cpu().numpy(), current["descriptors"].cpu().numpy()
+            kpts = xfeat_to_opencv_coordinates(kpts, frame.shape[0], frame.shape[1])
             # print(kpts.shape, descs.shape)
             self.pts, self.des = kpts, descs
 

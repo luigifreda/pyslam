@@ -74,7 +74,9 @@ class DeDoDeFeature2D(BaseFeature2D):
     @torch.inference_mode()
     def _extract(self, image):
         keypoints, _, descriptors = self.model(self._to_tensor(image), n=self.num_features)
-        keypoints = keypoints[0].float().cpu().numpy()
+        # kornia's DeDoDe returns corner-convention coordinates (score-map cell i -> i + 0.5,
+        # dedode_denormalize_pixel_coordinates); OpenCV puts pixel centers at integers.
+        keypoints = keypoints[0].float().cpu().numpy() - np.float32(0.5)
         descriptors = torch.nn.functional.normalize(descriptors[0].float(), p=2, dim=-1).cpu().numpy()
         return keypoints, descriptors
 

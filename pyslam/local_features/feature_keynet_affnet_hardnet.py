@@ -57,14 +57,17 @@ class KeyNetAffNetHardNetFeature2D(BaseFeature2D):
             Printer.red("[KeyNetAffNetHardNetFeature2D] Error setting num_features")
 
     def convert_to_keypoints_array(self, lafs):
-        mkpts = KF.get_laf_center(lafs).squeeze().detach().cpu().numpy()
+        # kornia LAF centers are sub-pixel OpenCV coordinates (pixel centers at integers)
+        mkpts = KF.get_laf_center(lafs).detach().cpu().numpy().reshape(-1, 2)
         return mkpts
 
-    def convert_to_keypoints(self, lafs, resps, size=32):
+    def convert_to_keypoints(self, lafs, resps=None, size=32):
         mkpts = self.convert_to_keypoints_array(lafs)
-        # convert matrix [Nx2] of pts into list of keypoints
+        resps = np.ones(len(mkpts)) if resps is None else np.asarray(resps).reshape(-1)
+        # keep the sub-pixel coordinates (a former int() truncation moved keypoints by up to 1 px
+        # towards the origin)
         kps = [
-            cv2.KeyPoint(int(p[0]), int(p[1]), size=size, response=resps[i])
+            cv2.KeyPoint(float(p[0]), float(p[1]), size=size, response=float(resps[i]))
             for i, p in enumerate(mkpts)
         ]
         return kps

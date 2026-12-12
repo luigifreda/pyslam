@@ -46,6 +46,9 @@ def convert_pts_to_keypoints(pts, scores, sizes, levels):
 
 
 # Base class for a Feature2D interface in pySLAM
+# Base class of the learned feature wrappers. Keypoints must be returned in original-image OpenCV
+# coordinates (pixel centers at integers, as the camera intrinsics), with sub-pixel precision when the
+# network provides it; see "Keypoint coordinate convention" in docs/visual_features.md.
 class BaseFeature2D:
     def __init__(self, num_features=None, device=None):
         self.num_features = num_features

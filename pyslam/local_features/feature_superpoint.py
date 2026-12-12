@@ -56,8 +56,11 @@ class SuperPointOptions:
 
 # convert matrix of pts into list of keypoints
 # N.B.: pts are - 3xN numpy array with corners [x_i, y_i, confidence_i]^T.
+# The SuperPoint frontend returns the integer pixel indices of the full-resolution heatmap, at
+# which it also samples the descriptors: these already are OpenCV coordinates (pixel centers at
+# integers), so no shift is applied (a former +0.5 shift moved every keypoint by half a pixel).
 def convert_superpts_to_keypoints(pts, size=1):
-    shift_int_to_float = 0.5
+    shift_int_to_float = 0.0
     kps = []
     # for p in pts:
     #     print(f'p: {p[0]} {p[1]} {p[2]}')

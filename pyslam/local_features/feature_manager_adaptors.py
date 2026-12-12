@@ -288,6 +288,9 @@ class PyramidAdaptor:
                     print("PyramidAdaptor - level", i, ", shape: ", pyr_cur.shape)
                 for kp in kps:
                     # print('kp.pt before: ', kp.pt)
+                    # x * scale, as in ORB-SLAM2: the exact inverse of the resize is (x + 0.5) * scale - 0.5;
+                    # the 0.5 * (scale - 1) px difference is below this level's sigma (see
+                    # "Keypoint coordinate convention" in docs/visual_features.md)
                     kp.pt = (kp.pt[0] * scale, kp.pt[1] * scale)
                     kp.size = kp.size * scale
                     kp.octave = i

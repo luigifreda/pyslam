@@ -26,7 +26,8 @@ projection search.
 DetectorFreeMatcher handles everything that is model independent:
 - grayscale conversion and an aspect-preserving resize to a multiple of `divisible_by`
   with the long side <= `max_side` (no square squashing of e.g. 1241x376 KITTI frames);
-- sub-pixel keypoints rescaled to the original image (no integer truncation);
+- sub-pixel keypoints rescaled to the original image (no integer truncation), in OpenCV
+  coordinates (pixel centers at integers);
 - confidence threshold, image-bounds filtering, an optional cap on the number of matches
   and optional MAGSAC filtering;
 - row filtering for rectified stereo (on original-image coordinates);
@@ -73,6 +74,13 @@ def detector_free_options(kwargs):
 
 def _to_numpy(*values):
     return tuple(np.asarray(x.float().cpu().numpy() if torch.is_tensor(x) else x, dtype=np.float32) for x in values)
+
+
+def _to_original(points, scale):
+    """Resized-image OpenCV coordinates -> original-image OpenCV coordinates (pixel centers at
+    integers in both): x -> (x + 0.5) * s - 0.5."""
+    scale = np.asarray(scale, dtype=np.float32)
+    return (points.reshape(-1, 2) + np.float32(0.5)) * scale - np.float32(0.5)
 
 
 def keypoints_from_points(points, size=1.0):
@@ -122,7 +130,8 @@ class DetectorFreeMatcher(FeatureMatcher):
     # ---- model-specific ----------------------------------------------------------------
     def _infer(self, t0, t1):
         """t0, t1: float tensors (1, 1, H', W') in [0, 1] on self.torch_device, same size.
-        Returns (kpts0, kpts1, conf): (N, 2) points in resized-pixel coordinates and (N,)."""
+        Returns (kpts0, kpts1, conf): (N, 2) points in resized-pixel OpenCV coordinates (pixel
+        centers at integers) and (N,)."""
         raise NotImplementedError
 
     # ---- shared pipeline ---------------------------------------------------------------
@@ -134,7 +143,7 @@ class DetectorFreeMatcher(FeatureMatcher):
             gray = cv2.resize(gray, (tw, th), interpolation=cv2.INTER_AREA)
         tensor = torch.from_numpy(np.ascontiguousarray(gray)).to(self.torch_device, non_blocking=True)
         tensor = tensor.float().div_(255.0)[None, None]
-        # Scale from resized-pixel to original-pixel coordinates (continuous coordinates).
+        # Scale from resized-pixel to original-pixel coordinates (see _to_original).
         return tensor, (w / float(tw), h / float(th)), (h, w)
 
     def _infer_original(self, img1, img2):
@@ -152,7 +161,7 @@ class DetectorFreeMatcher(FeatureMatcher):
             else:
                 k0, k1, conf = self._infer(t0, t1)
         k0, k1, conf = _to_numpy(k0, k1, conf)
-        return k0.reshape(-1, 2) * np.float32(scale0), k1.reshape(-1, 2) * np.float32(scale1), conf
+        return _to_original(k0, scale0), _to_original(k1, scale1), conf
 
     def match_points(self, img1, img2):
         """Matched (N, 2) float32 points in original image coordinates and (N,) confidences."""
@@ -163,7 +172,8 @@ class DetectorFreeMatcher(FeatureMatcher):
         k0, k1, conf = k0.reshape(-1, 2), k1.reshape(-1, 2), conf.reshape(-1)
         keep = conf >= self.conf_threshold
         for points, (h, w) in ((k0, shape0), (k1, shape1)):
-            keep &= (points[:, 0] >= 0) & (points[:, 0] < w) & (points[:, 1] >= 0) & (points[:, 1] < h)
+            # OpenCV coordinates: the image spans [-0.5, w - 0.5) x [-0.5, h - 0.5)
+            keep &= (points[:, 0] >= -0.5) & (points[:, 0] < w - 0.5) & (points[:, 1] >= -0.5) & (points[:, 1] < h - 0.5)
         k0, k1, conf = k0[keep], k1[keep], conf[keep]
         if self.max_num_matches and len(conf) > self.max_num_matches:
             best = np.argsort(-conf, kind="stable")[: self.max_num_matches]
@@ -274,7 +284,9 @@ class RoMaMatcher(DetectorFreeMatcher):
             warp, certainty = self._match_warp(img1, img2)
             matches, cert = self.matcher.sample(warp, certainty, num=self.num_samples)
             k0, k1 = self.matcher.to_pixel_coordinates(matches, h1, w1, h2, w2)
-        return k0, k1, cert
+        # romatch's to_pixel_coordinates maps its grid cell i to i + 0.5 (corner convention);
+        # OpenCV puts pixel centers at integers.
+        return k0 - 0.5, k1 - 0.5, cert
 
 
 class TinyRoMaMatcher(RoMaMatcher):
