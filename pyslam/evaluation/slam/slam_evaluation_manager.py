@@ -230,7 +230,7 @@ class SlamEvaluationManager:
                     f"Dataset settings stereo file {dataset_settings_stereo_path} does not exist"
                 )
             dataset_settings_stereo = load_yaml(
-                open(dataset_settings_stereo_path, \"r\")
+                open(dataset_settings_stereo_path, "r")
             )
             if preset_dataset_settings:
                 dataset_settings_stereo = update_yaml_dict(
