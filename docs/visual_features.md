@@ -85,7 +85,7 @@ The [`pyslam.visual_models`](#model-catalog-and-inspection-tools) catalog descri
 
 pySLAM keypoints use the OpenCV convention, consistent with the camera calibration: pixel centers are at integer coordinates. The frame measurements are the `cv2.KeyPoint` coordinates as they are, which are undistorted and unprojected with `(u - cx) / fx` (Python `PinholeCamera` and the C++ camera model), as in ORB-SLAM2. The corresponding pixel footprint is [-0.5, W - 0.5) x [-0.5, H - 0.5), although the camera visibility checks use [0, W) x [0, H) (as ORB-SLAM2's image bounds do). Wrappers whose upstream code uses the corner convention (pixel centers at i + 0.5, as in COLMAP, kornia's DeDoDe and romatch) convert their outputs to OpenCV coordinates with sub-pixel precision, and a matcher that reads keypoints receives them in its own convention.
 
-An offset that is inconsistent with the intrinsics biases the reconstructed rays, triangulation and reprojection residuals. Stereo disparities are biased only when the left and right offsets differ: a common offset cancels in uL - uR, though it still moves the rays. Translation-only correspondence tests cannot reveal a shared constant offset (q + d = (p + d) + t); maps with rotation or scaling can (residual (I - A) d).
+An offset that is inconsistent with the intrinsics biases the reconstructed rays, triangulation and reprojection residuals. Stereo disparities are biased when the left and right offsets differ; a common offset cancels in uL - uR, though it still moves the rays. In pySLAM (as in ORB-SLAM2) the stereo sub-pixel refinement takes the left patch at round(uL) and finds uR by correlation on the image grid, so uR is in OpenCV coordinates whatever the detector's offset is: an offset of the left keypoints goes into the disparity, hence into depth and scale. Translation-only correspondence tests cannot reveal a shared constant offset (q + d = (p + d) + t); maps with rotation or scaling can (residual (I - A) d).
 
 | Method | Upstream output | Conversion in pySLAM |
 | --- | --- | --- |
@@ -105,6 +105,20 @@ How the conventions were verified:
 - Detectors: an image and its 180-degree rotation are detected, the second set is mapped back with (x, y) -> (W - 1 - x, H - 1 - y), and the median offset of mutual nearest keypoints is measured: 0 for OpenCV coordinates, +1 px for a half-pixel offset. Before -> after the fixes: SuperPoint +1.000 -> 0.000, DeDoDe +1.000 -> 0.000 (OpenCV ORB control: 0.000). XFeat and KeyNet are not rotation equivariant enough for this test (few mutual keypoints: 126 of 2000 for XFeat, 10 of 530 full-resolution KeyNet keypoints), and ALIKED's padding makes it unreliable; their conversions were checked in the code.
 - Matchers: a pair related by a 2x zoom is matched and the residual against the known affine map is measured (a half-pixel offset gives -0.5 px). RoMa after the fix: +0.05/-0.03 px. tiny-RoMa is noisier (+0.27/-0.20 px), after the same -0.5 px correction.
 - The LoFTR and MASt3R outputs were not audited separately; they share the corrected resized-to-original mapping.
+
+Effect in SLAM (ATE RMSE, mean of 3 runs of 150 frames, C++ core, GPU, SAD loop detector; "before" restores the old conversions in every SLAM process):
+
+| Preset | KITTI stereo, before -> after | TUM RGB-D, before -> after |
+| --- | --- | --- |
+| `SUPERPOINT` | 1.121 -> 0.499 m | did not initialize in either run (see below) |
+| `LIGHTGLUE` (SuperPoint) | 1.145 -> 0.537 m | did not initialize in either run (see below) |
+| `DEDODE` | 0.891 -> 0.595 m | 7.3 -> 7.4 mm |
+| `XFEAT` | 0.588 -> 0.491 m | 12.2 -> 9.2 mm |
+| `KEYNETAFFNETHARDNET` | 0.411 -> 0.428 m | 10.3 -> 9.1 mm |
+
+The run-to-run spread is 0.01-0.05 m on KITTI and 1-4 mm on TUM. The large KITTI gains come from the stereo disparity bias described above. KeyNet is slightly worse on KITTI; its full-resolution keypoints were already integer, and only its pyramid-level keypoints moved.
+
+SuperPoint and LightGlue did not initialize on TUM with either conversion: the SuperPoint frontend's detection threshold (`conf_thresh` 0.015, the MagicLeap demo default) left about 350 keypoints per frame, below the 500 that the stereo/RGB-D initializer needs (`kInitializerNumMinFeaturesStereo`). It is now 0.001 (about 700 keypoints on TUM), so the `num_features` budget limits the keypoints, as in LightGlue's SuperPoint. Afterwards (2 runs): TUM `SUPERPOINT` 9.9/9.3 mm, `LIGHTGLUE` 10.3/10.2 mm, `FLEXGLUE_SUPERPOINT` 9.1/7.8 mm, all initialized; KITTI `SUPERPOINT` 0.475/0.465 m, `LIGHTGLUE` 0.530/0.540 m. On KITTI the extraction keeps more keypoints within its budget (4000), and the 150-frame runs take about 1.4-2x longer. Evidence: `sequence-superpoint-threshold-gpu.json`. Evidence: `benchmarking/benchmarks/visual_models/sequence-keypoint-conventions-ab-gpu.json`.
 
 Consequences: SuperPoint, DeDoDe and RoMa/tiny-RoMa keypoints move by half a pixel, XFeat and KeyNet keypoints by up to 1 px, so golden outputs and baselines recorded before the change differ for these presets. Regression tests: `tests/local_features/test_keypoint_conventions.py` (conversions with fake models, the SuperPoint rotation test on a real image). Details: [fixes ledger](../benchmarking/benchmarks/visual_models/fixes-ledger.md).
 

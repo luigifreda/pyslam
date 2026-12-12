@@ -1,0 +1,323 @@
+{
+ "description": "SuperPoint conf_thresh 0.015 -> 0.001: SLAM runs after the change (150 frames, C++ core, CUDA, SAD loop detector, 2 repetitions). With 0.015 SUPERPOINT and LIGHTGLUE did not initialize on TUM (see sequence-keypoint-conventions-ab-gpu.json).",
+ "runs": [
+  {
+   "repetition": 1,
+   "machine": {
+    "cpu_count": 20,
+    "executable": "/home/luigi/.python/venvs/pyslam/bin/python",
+    "gpu": "NVIDIA RTX A3000 12GB Laptop GPU, GPU-f3c31f2b-283c-e953-2a8b-d49518c2b1d1, 620.73.04, 210 MHz, [N/A]",
+    "gpu_clock_policy": "observed only; clocks and power settings are not changed",
+    "machine": "x86_64",
+    "packages": {
+     "huggingface-hub": "2.5.0",
+     "kornia": "0.8.2",
+     "numpy": "2.4.6",
+     "opencv-contrib-python": "4.13.0",
+     "opencv-python": "4.13.0",
+     "tensorflow": "2.21.0",
+     "timm": "1.0.31",
+     "torch": "2.8.0+cu128",
+     "torchvision": "0.23.0+cu128"
+    },
+    "processor": "x86_64",
+    "python": "3.11.9",
+    "release": "6.8.0-155-generic",
+    "system": "Linux"
+   },
+   "cases": [
+    {
+     "preset": "SUPERPOINT",
+     "dataset": "KITTI_DATASET",
+     "core": "cpp",
+     "device": "cuda",
+     "loop_preset": "SAD",
+     "requested_frames": 150,
+     "status": "ok",
+     "reason": null,
+     "ate": {
+      "max": 0.8367308099462698,
+      "mean": 0.4338076814922764,
+      "median": 0.44435151877272616,
+      "min": 0.03512754438448349,
+      "rmse": 0.47543097284985014,
+      "sse": 33.679156881798285,
+      "std": 0.1945392130734844
+     },
+     "accepted_trajectory_rows": 149,
+     "elapsed_seconds": 51.48231804801617,
+     "peak_rss_bytes": 7015342080
+    },
+    {
+     "preset": "LIGHTGLUE",
+     "dataset": "KITTI_DATASET",
+     "core": "cpp",
+     "device": "cuda",
+     "loop_preset": "SAD",
+     "requested_frames": 150,
+     "status": "ok",
+     "reason": null,
+     "ate": {
+      "max": 0.9302909160202966,
+      "mean": 0.4826355607985198,
+      "median": 0.5068990039331923,
+      "min": 0.04006325558581066,
+      "rmse": 0.5303351487151148,
+      "sse": 41.90705012443976,
+      "std": 0.21981420658224343
+     },
+     "accepted_trajectory_rows": 149,
+     "elapsed_seconds": 46.7337392999907,
+     "peak_rss_bytes": 8007798784
+    },
+    {
+     "preset": "FLEXGLUE_SUPERPOINT",
+     "dataset": "KITTI_DATASET",
+     "core": "cpp",
+     "device": "cuda",
+     "loop_preset": "SAD",
+     "requested_frames": 150,
+     "status": "ok",
+     "reason": null,
+     "ate": {
+      "max": 0.9529368933992762,
+      "mean": 0.5165790357387309,
+      "median": 0.5443379949759828,
+      "min": 0.03375987768312811,
+      "rmse": 0.5616555166660339,
+      "sse": 47.003080990807035,
+      "std": 0.22046092451187935
+     },
+     "accepted_trajectory_rows": 149,
+     "elapsed_seconds": 141.29697921598563,
+     "peak_rss_bytes": 8277446656
+    },
+    {
+     "preset": "SUPERPOINT",
+     "dataset": "TUM_DATASET",
+     "core": "cpp",
+     "device": "cuda",
+     "loop_preset": "SAD",
+     "requested_frames": 150,
+     "status": "ok",
+     "reason": null,
+     "ate": {
+      "max": 0.019727745359214243,
+      "mean": 0.009013659539993073,
+      "median": 0.008587150631826967,
+      "min": 0.0012227973910593545,
+      "rmse": 0.009891183465414349,
+      "sse": 0.014381820020933472,
+      "std": 0.004073015104756927
+     },
+     "accepted_trajectory_rows": 149,
+     "elapsed_seconds": 25.646973163995426,
+     "peak_rss_bytes": 5853945856
+    },
+    {
+     "preset": "LIGHTGLUE",
+     "dataset": "TUM_DATASET",
+     "core": "cpp",
+     "device": "cuda",
+     "loop_preset": "SAD",
+     "requested_frames": 150,
+     "status": "ok",
+     "reason": null,
+     "ate": {
+      "max": 0.025763787669951813,
+      "mean": 0.009245608966371027,
+      "median": 0.008795561229936358,
+      "min": 0.0010044780269461368,
+      "rmse": 0.010345366670215782,
+      "sse": 0.0157329118965581,
+      "std": 0.004641694343897624
+     },
+     "accepted_trajectory_rows": 149,
+     "elapsed_seconds": 24.48414787001093,
+     "peak_rss_bytes": 6830153728
+    },
+    {
+     "preset": "FLEXGLUE_SUPERPOINT",
+     "dataset": "TUM_DATASET",
+     "core": "cpp",
+     "device": "cuda",
+     "loop_preset": "SAD",
+     "requested_frames": 150,
+     "status": "ok",
+     "reason": null,
+     "ate": {
+      "max": 0.01933615526925607,
+      "mean": 0.008355599996488916,
+      "median": 0.0079062937747741,
+      "min": 0.0006713694599736584,
+      "rmse": 0.009095270571021507,
+      "sse": 0.012160420173733213,
+      "std": 0.0035927559698321183
+     },
+     "accepted_trajectory_rows": 149,
+     "elapsed_seconds": 27.251603137992788,
+     "peak_rss_bytes": 6948323328
+    }
+   ]
+  },
+  {
+   "repetition": 2,
+   "machine": {
+    "cpu_count": 20,
+    "executable": "/home/luigi/.python/venvs/pyslam/bin/python",
+    "gpu": "NVIDIA RTX A3000 12GB Laptop GPU, GPU-f3c31f2b-283c-e953-2a8b-d49518c2b1d1, 620.73.04, 1440 MHz, [N/A]",
+    "gpu_clock_policy": "observed only; clocks and power settings are not changed",
+    "machine": "x86_64",
+    "packages": {
+     "huggingface-hub": "2.5.0",
+     "kornia": "0.8.2",
+     "numpy": "2.4.6",
+     "opencv-contrib-python": "4.13.0",
+     "opencv-python": "4.13.0",
+     "tensorflow": "2.21.0",
+     "timm": "1.0.31",
+     "torch": "2.8.0+cu128",
+     "torchvision": "0.23.0+cu128"
+    },
+    "processor": "x86_64",
+    "python": "3.11.9",
+    "release": "6.8.0-155-generic",
+    "system": "Linux"
+   },
+   "cases": [
+    {
+     "preset": "SUPERPOINT",
+     "dataset": "KITTI_DATASET",
+     "core": "cpp",
+     "device": "cuda",
+     "loop_preset": "SAD",
+     "requested_frames": 150,
+     "status": "ok",
+     "reason": null,
+     "ate": {
+      "max": 0.8181660213958561,
+      "mean": 0.42479604519618475,
+      "median": 0.4273784454466575,
+      "min": 0.03534823052082766,
+      "rmse": 0.4654062147733164,
+      "sse": 32.27383876769432,
+      "std": 0.1901348593375432
+     },
+     "accepted_trajectory_rows": 149,
+     "elapsed_seconds": 56.70429756399244,
+     "peak_rss_bytes": 7014752256
+    },
+    {
+     "preset": "LIGHTGLUE",
+     "dataset": "KITTI_DATASET",
+     "core": "cpp",
+     "device": "cuda",
+     "loop_preset": "SAD",
+     "requested_frames": 150,
+     "status": "ok",
+     "reason": null,
+     "ate": {
+      "max": 0.9305087630587252,
+      "mean": 0.49437869364497056,
+      "median": 0.5269020492286021,
+      "min": 0.052722586978381156,
+      "rmse": 0.5396569000651059,
+      "sse": 43.39320589839407,
+      "std": 0.21637762605632785
+     },
+     "accepted_trajectory_rows": 149,
+     "elapsed_seconds": 49.44582953499048,
+     "peak_rss_bytes": 8036442112
+    },
+    {
+     "preset": "FLEXGLUE_SUPERPOINT",
+     "dataset": "KITTI_DATASET",
+     "core": "cpp",
+     "device": "cuda",
+     "loop_preset": "SAD",
+     "requested_frames": 150,
+     "status": "ok",
+     "reason": null,
+     "ate": {
+      "max": 0.9638782265889226,
+      "mean": 0.5048659602174527,
+      "median": 0.5238171579032582,
+      "min": 0.03325724574782651,
+      "rmse": 0.5531687297648741,
+      "sse": 45.59335089486295,
+      "std": 0.2260663747738564
+     },
+     "accepted_trajectory_rows": 149,
+     "elapsed_seconds": 150.64083495899104,
+     "peak_rss_bytes": 8335441920
+    },
+    {
+     "preset": "SUPERPOINT",
+     "dataset": "TUM_DATASET",
+     "core": "cpp",
+     "device": "cuda",
+     "loop_preset": "SAD",
+     "requested_frames": 150,
+     "status": "ok",
+     "reason": null,
+     "ate": {
+      "max": 0.018996938120216866,
+      "mean": 0.008304370301525024,
+      "median": 0.0074900548922310845,
+      "min": 0.0019187159477605494,
+      "rmse": 0.009310094668335496,
+      "sse": 0.012741645821805248,
+      "std": 0.004208954339086876
+     },
+     "accepted_trajectory_rows": 149,
+     "elapsed_seconds": 25.460319338017143,
+     "peak_rss_bytes": 5850370048
+    },
+    {
+     "preset": "LIGHTGLUE",
+     "dataset": "TUM_DATASET",
+     "core": "cpp",
+     "device": "cuda",
+     "loop_preset": "SAD",
+     "requested_frames": 150,
+     "status": "ok",
+     "reason": null,
+     "ate": {
+      "max": 0.02224526129607843,
+      "mean": 0.00915823280483367,
+      "median": 0.009083623982973195,
+      "min": 0.0007704728556258951,
+      "rmse": 0.0101660276233771,
+      "sse": 0.015192173292972136,
+      "std": 0.004413036316611797
+     },
+     "accepted_trajectory_rows": 149,
+     "elapsed_seconds": 24.510587477998342,
+     "peak_rss_bytes": 6815379456
+    },
+    {
+     "preset": "FLEXGLUE_SUPERPOINT",
+     "dataset": "TUM_DATASET",
+     "core": "cpp",
+     "device": "cuda",
+     "loop_preset": "SAD",
+     "requested_frames": 150,
+     "status": "ok",
+     "reason": null,
+     "ate": {
+      "max": 0.022923243296889075,
+      "mean": 0.006789756072811459,
+      "median": 0.005742370540908077,
+      "min": 0.00040423246324189696,
+      "rmse": 0.007790746774439181,
+      "sse": 0.008922273089604872,
+      "std": 0.0038203334638686193
+     },
+     "accepted_trajectory_rows": 149,
+     "elapsed_seconds": 27.460364392987685,
+     "peak_rss_bytes": 6936866816
+    }
+   ]
+  }
+ ]
+}
