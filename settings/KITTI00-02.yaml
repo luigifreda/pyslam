@@ -49,6 +49,8 @@ ThDepth: 35
 # Features extraction 
 #--------------------------------------------------------------------------------------------
 
+# N.B.: with learned detectors (e.g. SuperPoint, ~2500 candidates per KITTI frame) this budget is what
+# limits the keypoints, and runtime grows with it: lower it to trade accuracy for speed.
 FeatureTrackerConfig.nFeatures: 2000
 
 #--------------------------------------------------------------------------------------------

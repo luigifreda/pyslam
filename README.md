@@ -1,6 +1,6 @@
 <p align="center"><img src="./images/pyslam-logo.png" height="160"></p>
 
-# pySLAM v2.14.1
+# pySLAM v2.15.0
 
 Author: **[Luigi Freda](https://www.luigifreda.com)**
 
@@ -53,7 +53,7 @@ See the demo **video** for release v2.10.0
 
 <!-- TOC -->
 
-- [pySLAM v2.14.1](#pyslam-v2141)
+- [pySLAM v2.15.0](#pyslam-v2150)
   - [Table of contents](#table-of-contents)
   - [Overview](#overview)
     - [Main Scripts](#main-scripts)
@@ -101,6 +101,7 @@ See the demo **video** for release v2.10.0
       - [pySLAM performances and comparative evaluations](#pyslam-performances-and-comparative-evaluations)
     - [Feed-forward inference of 3D scenes from multiple image views](#feed-forward-inference-of-3d-scenes-from-multiple-image-views)
       - [Evaluating scene-from-views models](#evaluating-scene-from-views-models)
+    - [Benchmarking and regression checks](#benchmarking-and-regression-checks)
   - [Supported components and models](#supported-components-and-models)
     - [Supported local features](#supported-local-features)
     - [Supported matchers](#supported-matchers)
@@ -201,6 +202,8 @@ See the demo **video** for release v2.10.0
 * `main_evaluation_slam.py` enables automated SLAM evaluation by executing `main_slam.py` across a collection of datasets and configuration presets (see [here](#evaluating-slam)).
 
 * `main_evaluation_scene_from_views.py` evaluates the scene-from-views models on datasets with ground truth: camera poses and 3D reconstruction accuracy (see [here](#evaluating-scene-from-views-models)).
+
+* The `benchmarking` folder has performance and regression tools for development, not accuracy reports (see [here](#benchmarking-and-regression-checks)).
 
 Other usage scripts are in the `examples` folder. Automated checks are in `tests`; see [tests/README.md](./tests/README.md).
 
@@ -848,6 +851,15 @@ The `main_evaluation_scene_from_views.py` script runs a set of scene-from-views 
 - 3D reconstruction: the estimated point cloud is moved into the ground-truth frame with the trajectory alignment and compared with the point cloud of the ground-truth depth maps (accuracy, completeness, Chamfer distance, F-score at 2 and 5 cm), also after an ICP refinement (`icp_*`).
 - Reports: `report.csv`, `report.md` and `report.html`, and plots of the metrics against the number of views, in `results/eval_scene_from_views_<date>/`. An interrupted evaluation can be resumed with `-o <output folder>`; the finished runs are skipped.
 
+### Benchmarking and regression checks
+
+The [benchmarking](./benchmarking/README.md) folder is for development, not for comparing methods. The evaluation scripts above measure how accurate a method is and write HTML/PDF reports. The benchmarking tools check whether a code change made pySLAM slower or less accurate.
+
+- Short, bounded runs: image-pair micro-benchmarks of the visual models per feature tracker preset and device, truncated headless `main_slam.py` runs, camera-model replays.
+- Metrics: mainly timings, memory, tracking states and map size, plus ATE as a sanity check.
+- Output: JSON with machine info and provenance; no HTML report. The `compare_*` and regression scripts compare a baseline against a candidate (for example, two git revisions) and exit non-zero on a regression.
+- They are not part of the pytest suite: they need datasets or prefetched weights (sometimes a GPU) and take minutes.
+
 ---
 
 ## Supported components and models
@@ -867,6 +879,7 @@ At present time, the following feature **detectors** are supported:
 * *[BRISK](http://www.margaritachli.com/papers/ICCV2011paper.pdf)*  
 * *[AGAST](http://www.i6.in.tum.de/Main/ResearchAgast)*
 * *[MSER](http://cmp.felk.cvut.cz/~matas/papers/matas-bmvc02.pdf)*
+* *MSD* (maximal self-dissimilarities; it may not work with every OpenCV build)
 * *[StarDector/CenSurE](https://link.springer.com/content/pdf/10.1007%2F978-3-540-88693-8_8.pdf)*
 * *[Harris-Laplace](https://www.robots.ox.ac.uk/~vgg/research/affine/det_eval_files/mikolajczyk_ijcv2004.pdf)* 
 * *[SuperPoint](https://github.com/MagicLeapResearch/SuperPointPretrainedNetwork)*
@@ -885,9 +898,11 @@ At present time, the following feature **detectors** are supported:
 
 The following feature **descriptors** are supported: 
 * *[ORB](http://www.willowgarage.com/sites/default/files/orb_final.pdf)*  
+* *[ORB2](https://github.com/raulmur/ORB_SLAM2)* (ORB-SLAM2 extractor)
 * *[SIFT](https://www.cs.ubc.ca/~lowe/papers/iccv99.pdf)*
 * *[ROOT SIFT](https://www.robots.ox.ac.uk/~vgg/publications/2012/Arandjelovic12/arandjelovic12.pdf)*
 * *[SURF](http://people.ee.ethz.ch/~surf/eccv06.pdf)*    
+* *[KAZE](https://www.doc.ic.ac.uk/~ajd/Publications/alcantarilla_etal_eccv2012.pdf)*
 * *[AKAZE](http://www.bmva.org/bmvc/2013/Papers/paper0013/paper0013.pdf)* 
 * *[BRISK](http://www.margaritachli.com/papers/ICCV2011paper.pdf)*     
 * *[FREAK](https://www.researchgate.net/publication/258848394_FREAK_Fast_retina_keypoint)* 
@@ -908,9 +923,11 @@ The following feature **descriptors** are supported:
 * *[Contextdesc](https://github.com/lzx551402/contextdesc)*
 * *[LFNet](https://github.com/vcg-uvic/lf-net-release)*
 * *[R2D2](https://github.com/naver/r2d2)*
+* *[Key.Net](https://github.com/axelBarroso/Key.Net)* (Key.Net detector + HardNet descriptor)
 * *[BEBLID](https://raw.githubusercontent.com/iago-suarez/BEBLID/master/BEBLID_Boosted_Efficient_Binary_Local_Image_Descriptor.pdf)*
 * *[DISK](https://arxiv.org/abs/2006.13566)*
 * *[ALIKED](https://arxiv.org/abs/2304.03608)*
+* *[LightGlue SIFT](https://github.com/cvg/LightGlue)* (SIFT configured for LightGlue)
 * *[Xfeat](https://arxiv.org/abs/2404.19174)*
 * *[KeyNetAffNetHardNet](https://github.com/axelBarroso/Key.Net)* (KeyNet detector + AffNet + HardNet descriptor).
 * *[DeDoDe v2](https://github.com/Parskatt/DeDoDe)* (DeDoDe v2 detector + DeDoDe descriptor, via kornia).

@@ -48,7 +48,8 @@ class SuperPointOptions:
         # Detection threshold on the heatmap. The demo default (0.015) left only ~350 keypoints on TUM
         # RGB-D frames, below the 500 the stereo/RGB-D initializer needs; with 0.001 (~700 there) the
         # num_features budget of the FeatureManager, not this threshold, limits the keypoints (as in
-        # LightGlue's SuperPoint, which uses 0.0005).
+        # LightGlue's SuperPoint, which uses 0.0005). On KITTI this fills the 2000 budget (~1050 at
+        # 0.015) and tracking gets ~1.4-2x slower: lower FeatureTrackerConfig.nFeatures to trade back.
         self.conf_thresh = 0.001
         self.nn_thresh = 0.7
 
