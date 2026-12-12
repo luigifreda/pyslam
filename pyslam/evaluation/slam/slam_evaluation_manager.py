@@ -47,10 +47,10 @@ except ImportError:
 
 kScriptPath = os.path.realpath(__file__)
 kScriptFolder = os.path.dirname(kScriptPath)
-kRootFolder = kScriptFolder + "/../.."
+kRootFolder = kScriptFolder + "/../../.."
 kSettingsFolder = kRootFolder + "/settings"
 kResultsFolder = kRootFolder + "/results"
-kEvaluationFolder = kRootFolder + "/pyslam/evaluation"
+kEvaluationFolder = kRootFolder + "/pyslam/evaluation/slam"
 
 
 date_time_now = datetime.now()

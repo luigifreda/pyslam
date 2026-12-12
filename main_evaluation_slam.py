@@ -37,7 +37,7 @@ import json
 import concurrent.futures
 from pathlib import Path
 
-from pyslam.evaluation.slam_evaluation_manager import SlamEvaluationManager
+from pyslam.evaluation.slam.slam_evaluation_manager import SlamEvaluationManager
 
 try:
     import hjson
@@ -52,7 +52,7 @@ kScriptFolder = os.path.dirname(kScriptPath)
 kRootFolder = kScriptFolder
 kSettingsFolder = kRootFolder + "/settings"
 kResultsFolder = kRootFolder + "/results"
-kEvaluationFolder = kRootFolder + "/pyslam/evaluation"
+kEvaluationFolder = kRootFolder + "/pyslam/evaluation/slam"
 
 
 date_time_now = datetime.now()
@@ -68,9 +68,9 @@ default_template_config_file_path = os.path.abspath(
 
 # You can use this script for two objectives:
 # 1. Run an evaluation by calling main_slam.py on a set of datasets with a set of presets.
-#   $ ./main_slam_evaluation.py -c configs/evaluation_<my awesome dataset>.json
+#   $ ./main_evaluation_slam.py -c configs/evaluation_<my awesome dataset>.json
 # 2. If needed, you can also create a report from an existing data folder without running an evaluation (a bit hacky, for instance, after having merged data results from previous evaluation runs)
-#   $ ./main_slam_evaluation.py --just-create-report -o <path to results folder containing evaluation*.json>
+#   $ ./main_evaluation_slam.py --just-create-report -o <path to results folder containing evaluation*.json>
 if __name__ == "__main__":
     argparser = argparse.ArgumentParser(
         description="Run a set of evaluations by calling main_slam.py on a set of datasets. Finally, create a summary table."

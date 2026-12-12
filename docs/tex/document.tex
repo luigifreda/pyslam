@@ -324,7 +324,7 @@ camera pose estimation.
   reconstruction (see
   \protect\hyperlink{volumetric-reconstruction}{here}).
   \item
-  \texttt{main\_slam\_evaluation.py} enables automated SLAM evaluation
+  \texttt{main\_evaluation\_slam.py} enables automated SLAM evaluation
   by executing \texttt{main\_slam.py} across a collection of datasets
   and configuration presets (see
   \protect\hyperlink{evaluating-slam}{here}).
@@ -1060,9 +1060,9 @@ This section describes the tools pySLAM provides for evaluating SLAM configurati
 \hypertarget{run-a-slam-evaluation}{%
 \subsection{Running a SLAM Evaluation}\label{run-a-slam-evaluation}}
 
-The \texttt{main\_slam\_evaluation.py} script enables automated SLAM
+The \texttt{main\_evaluation\_slam.py} script enables automated SLAM
 evaluation by executing \texttt{main\_slam.py} across a collection of
-\textit{datasets} and configuration \textit{presets}. The main input to the script is an evaluation configuration file (e.g., \texttt{evaluation/configs/evaluation.json}) that specifies which datasets and presets to be used. For convenience, sample configurations for the datasets \texttt{TUM}, \texttt{EUROC} and \texttt{KITTI} datasets are already provided in the \texttt{evaluation/configs/} directory.
+\textit{datasets} and configuration \textit{presets}. The main input to the script is an evaluation configuration file (e.g., \texttt{pyslam/evaluation/slam/configs/evaluation.json}) that specifies which datasets and presets to be used. For convenience, sample configurations for the datasets \texttt{TUM}, \texttt{EUROC} and \texttt{KITTI} datasets are already provided in the \texttt{pyslam/evaluation/slam/configs/} directory.
 
 For each evaluation run, results are
 stored in a dedicated subfolder within the \texttt{results} directory,

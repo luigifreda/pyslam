@@ -40,7 +40,7 @@ from pyslam.utilities.data_management import merge_dicts
 from pyslam.utilities.logging import Printer
 from pyslam.utilities.run_command import run_command_async, run_command_sync
 
-from slam_evaluation_manager import SlamEvaluationManager
+from pyslam.evaluation.slam.slam_evaluation_manager import SlamEvaluationManager
 
 try:
     import hjson
@@ -55,7 +55,7 @@ kScriptFolder = os.path.dirname(kScriptPath)
 kRootFolder = kScriptFolder + "/../../"
 kSettingsFolder = kRootFolder + "/settings"
 kResultsFolder = kRootFolder + "/results"
-kEvaluationFolder = kRootFolder + "/evaluation"
+kEvaluationFolder = kRootFolder + "/pyslam/evaluation/slam"
 
 
 date_time_now = datetime.now()
