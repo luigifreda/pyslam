@@ -119,6 +119,13 @@
       "verified_sources": []
     }
   },
+  "flexglue": {
+    "package": "cvg/FlexGlue (flexglue) from a pinned source snapshot; not pip-installed",
+    "revision": "99920296d082c9405ebfd612d674efe288e74881",
+    "license_review": "code MIT (cvg/FlexGlue); weights flexglue.pth: matcher and descriptor heads MIT, DINOv3 ConvNeXt-B backbone under the DINOv3 License (redistribution only with the license, publications must acknowledge DINOv3, no ITAR/military end uses); the paired local feature keeps its own license",
+    "weights": "flexglue.pth (cvg/FlexGlue v0.1 release); SHA-256 registered",
+    "notes": "keypoint matcher: the detector's keypoints are matched, its descriptors are not read; RoMa v2 refiners not used (refine=False)"
+  },
   "geodesc": {
     "license_review": "MIT (lzx551402/geodesc)",
     "path": "thirdparty/geodesc",

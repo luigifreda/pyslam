@@ -145,9 +145,10 @@ tracker_type = None
 # tracker_type = FeatureTrackerTypes.DES_FLANN  # descriptor-based, FLANN-based matching
 # tracker_type = FeatureTrackerTypes.XFEAT        # based on XFEAT, "XFeat: Accelerated Features for Lightweight Image Matching"
 # tracker_type = FeatureTrackerTypes.LIGHTGLUE    # LightGlue, "LightGlue: Local Feature Matching at Light Speed"
+# tracker_type = FeatureTrackerTypes.FLEXGLUE     # FlexGlue: matches the keypoints of any detector (descriptors not used)
 
 # Select your tracker configuration (see the file feature_tracker_configs.py). Some examples:
-# FeatureTrackerConfigs: SHI_TOMASI_ORB, FAST_ORB, ORB, ORB2, ORB2_FREAK, ORB2_BEBLID, BRISK, AKAZE, FAST_FREAK, SIFT, ROOT_SIFT, SURF, SUPERPOINT, CONTEXTDESC, LIGHTGLUE, XFEAT_XFEAT, LOFTR, DISK, ALIKED, KEYNETAFFNETHARDNET, XFEAT, XFEAT_XFEAT, ...
+# FeatureTrackerConfigs: SHI_TOMASI_ORB, FAST_ORB, ORB, ORB2, ORB2_FREAK, ORB2_BEBLID, BRISK, AKAZE, FAST_FREAK, SIFT, ROOT_SIFT, SURF, SUPERPOINT, CONTEXTDESC, LIGHTGLUE, FLEXGLUE_ALIKED, FLEXGLUE_SUPERPOINT, FLEXGLUE_ORB2, XFEAT_XFEAT, LOFTR, DISK, ALIKED, KEYNETAFFNETHARDNET, XFEAT, XFEAT_XFEAT, ...
 tracker_config = FeatureTrackerConfigs.ROOT_SIFT
 tracker_config["num_features"] = num_features
 # tracker_config['match_ratio_test'] = 0.7        # 0.7 is the default in feature_tracker_configs.py

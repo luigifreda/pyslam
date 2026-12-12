@@ -318,6 +318,43 @@ class FeatureTrackerConfigs:
         tracker_type=FeatureTrackerTypes.LIGHTGLUE,
     )
 
+    # FlexGlue matches the detector's keypoints through dense DINOv3 features and does not read
+    # their descriptors; the descriptors are still extracted and used by pyslam (map-point
+    # projection search, loop closure). Options: see FlexGlueMatcher (n_layers, long_side, ...).
+    FLEXGLUE_ALIKED = dict(
+        num_features=kNumFeatures,  # N.B.: here, keypoints are not oriented! (i.e. keypoint.angle=0 always)
+        num_levels=1,
+        scale_factor=1.2,
+        detector_type=FeatureDetectorTypes.ALIKED,
+        descriptor_type=FeatureDescriptorTypes.ALIKED,
+        sigma_level0=Parameters.kSigmaLevel0,
+        match_ratio_test=1.0,
+        tracker_type=FeatureTrackerTypes.FLEXGLUE,
+    )
+
+    FLEXGLUE_SUPERPOINT = dict(
+        num_features=kNumFeatures,  # N.B.: here, keypoints are not oriented! (i.e. keypoint.angle=0 always)
+        num_levels=1,
+        scale_factor=1.2,
+        detector_type=FeatureDetectorTypes.SUPERPOINT,
+        descriptor_type=FeatureDescriptorTypes.SUPERPOINT,
+        sigma_level0=Parameters.kSigmaLevel0,
+        match_ratio_test=1.0,
+        tracker_type=FeatureTrackerTypes.FLEXGLUE,
+    )
+
+    FLEXGLUE_ORB2 = dict(  # ORB2 keypoints matched by FlexGlue; ORB descriptors kept for DBoW2/DBoW3 loop closure
+        num_features=kNumFeatures,
+        num_levels=8,
+        scale_factor=1.2,
+        detector_type=FeatureDetectorTypes.ORB2,
+        descriptor_type=FeatureDescriptorTypes.ORB2,
+        sigma_level0=Parameters.kSigmaLevel0,
+        match_ratio_test=1.0,
+        tracker_type=FeatureTrackerTypes.FLEXGLUE,
+        deterministic=False,
+    )
+
     DELF = dict(
         num_features=kNumFeatures,
         num_levels=1,

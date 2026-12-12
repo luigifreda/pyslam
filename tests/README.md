@@ -23,7 +23,7 @@ There are two pytest passes because `pyslam.slam` binds its classes to one core 
 
 | Folder | Scope |
 |--------|-------|
-| `local_features/` | Visual-model enum/FeatureInfo and installer contracts, FeatureManager settings against recorded pre-refactor values, tracker dispatch, registry/lazy factories, verified weights, benchmark/output gates and generated documentation. CPU/no-network tests. |
+| `local_features/` | Visual-model enum/FeatureInfo and installer contracts, FeatureManager settings against recorded pre-refactor values, tracker dispatch, registry/lazy factories, verified weights, benchmark/output gates and generated documentation; keypoint coordinate conventions of the learned wrappers and detector-free matchers (`test_keypoint_conventions.py`); the FlexGlue matcher with a fake model and its SLAM hooks (`test_flexglue_matcher.py`, whose real-model tests run only when the weights are cached). CPU/no-network tests. |
 | `slam/` | Core-agnostic front end and back end: tracking, motion model, two-view initialization, adaptive thresholds, local BA interrupted by its abort flag. Runs in both passes. |
 | `python_core/` | Python-core-only back end: local-mapping culling, essential-graph optimization (g2o, GTSAM), and local BA aborted just before g2o's first iteration (only the Python core can raise the flag at that exact point; the timed aborts in `slam/` cover both cores). |
 | `camera/` | Camera models, local-map limits, triangulation, and the trajectory-evaluation and benchmark-guard helpers of `benchmarking/camera/` (C++ core). |

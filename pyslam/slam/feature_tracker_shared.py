@@ -98,6 +98,7 @@ class FeatureTrackerShared:
             FeatureTrackerShared.feature_matcher.matcher_type == FeatureMatcherTypes.LIGHTGLUE
             or FeatureTrackerShared.feature_matcher.matcher_type == FeatureMatcherTypes.XFEAT
             or FeatureTrackerShared.feature_matcher.matcher_type == FeatureMatcherTypes.LOFTR
+            or FeatureTrackerShared.feature_matcher.matcher_type == FeatureMatcherTypes.FLEXGLUE
         ):
             Frame.is_store_imgs = True
 

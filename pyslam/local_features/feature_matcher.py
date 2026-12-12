@@ -36,9 +36,9 @@ from functools import lru_cache
 
 from .feature_types import FeatureDetectorTypes, FeatureDescriptorTypes, FeatureInfo
 
-import pyslam_utils
+import pyslam.config as config  # first: it puts cpp/lib (pyslam_utils) on sys.path
 
-import pyslam.config as config
+import pyslam_utils
 
 config.cfg.set_lib("xfeat")
 config.cfg.set_lib("lightglue")
@@ -107,6 +107,7 @@ class FeatureMatcherTypes(SerializableEnum):
     MAST3R = 7  # "Grounding Image Matching in 3D with MASt3R"
     ROMA = 8  # "RoMa: Robust Dense Feature Matching" (Detector-free, dense)
     TINY_ROMA = 9  # tiny-RoMa v1 (XFeat backbone) (Detector-free, dense)
+    FLEXGLUE = 10  # "FlexGlue: Sparse-to-Dense Feature Matching and Visual Disambiguation" (keypoints, no descriptors)
 
 
 def feature_matcher_factory(
@@ -180,6 +181,17 @@ def feature_matcher_factory(
 
         cls = RoMaMatcher if matcher_type == FeatureMatcherTypes.ROMA else TinyRoMaMatcher
         return cls(matcher_type=matcher_type, **detector_free_options(kwargs))
+    elif matcher_type == FeatureMatcherTypes.FLEXGLUE:
+        from .feature_matcher_flexglue import FlexGlueMatcher, flexglue_options
+
+        return FlexGlueMatcher(
+            norm_type=norm_type,
+            ratio_test=ratio_test,
+            matcher_type=matcher_type,
+            detector_type=detector_type,
+            descriptor_type=descriptor_type,
+            **flexglue_options(kwargs),
+        )
     return None
 
 

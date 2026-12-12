@@ -1859,11 +1859,13 @@ def compute_frame_matches(
 
     matcher = FeatureTrackerShared.feature_matcher
     if (
-        Parameters.kLightGlueBatchedMatching
-        and hasattr(matcher, "match_frames_batch")
+        hasattr(matcher, "match_frames_batch")
+        # FlexGlue: its own switch (Parameters.kFlexGlueBatchedMatching); LightGlue: opt-in
+        and getattr(matcher, "batched_frame_matching", Parameters.kLightGlueBatchedMatching)
         and len(geometrically_valid_frames) > 1
     ):
-        # Opt-in batched LightGlue: one masked forward for all pairs (see feature_matcher_lightglue_batch.py)
+        # Batched LightGlue/FlexGlue: one forward for several pairs (see feature_matcher_lightglue_batch.py
+        # and feature_matcher_flexglue.py)
         results = matcher.match_frames_batch(
             target_frame.img,
             target_frame.des,
@@ -1874,7 +1876,7 @@ def compute_frame_matches(
             match_idxs[(target_frame, kf)] = (idxs1, idxs2)
         if print_fun is not None:
             print_fun(
-                f"compute_frame_matches: #compared pairs: {len(results)} (batched LightGlue), timing: {timer.elapsed()}"
+                f"compute_frame_matches: #compared pairs: {len(results)} (batched {matcher.matcher_name}), timing: {timer.elapsed()}"
             )
         return match_idxs
 

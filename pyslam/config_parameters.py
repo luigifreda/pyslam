@@ -112,6 +112,8 @@ class Parameters:
     # Opt-in accelerations (default off). Results can differ slightly from the default path; see docs/visual_features.md.
     kFeatureMatchUseGpuNN = _bool_from_env("PYSLAM_GPU_NN_MATCHER", False)  # exact GPU kNN + one-to-one ratio test for float (L2) descriptors in BF/FLANN matchers (FLANN is approximate on CPU)
     kLightGlueBatchedMatching = _bool_from_env("PYSLAM_LIGHTGLUE_BATCHED", False)  # batch LightGlue over the keyframe pairs of compute_frame_matches (no adaptive early-stop/pruning)
+    kFlexGlueBatchedMatching = _bool_from_env("PYSLAM_FLEXGLUE_BATCHED", True)  # batch FlexGlue over the keyframe pairs of compute_frame_matches (same matches: FlexGlue has no adaptive pruning)
+    kFlexGlueFeatureCacheSize = int(os.environ.get("PYSLAM_FLEXGLUE_FEATURE_CACHE", "64"))  # images whose FlexGlue dense features are kept on the device (about 1-4 MB each; 0 disables the cache)
     kTorchCompile = _bool_from_env("PYSLAM_TORCH_COMPILE", False)  # torch.compile learned extractors/LightGlue (slow first calls)
     kTorchCompileBackend = os.environ.get("PYSLAM_TORCH_COMPILE_BACKEND", "inductor")  # "inductor" or "tensorrt" (needs torch_tensorrt)
     kFeatureMatchDefaultRatioTest = 0.7  # This is the default ratio test used by all feature matchers. It can be configured per descriptor in feature_tracker_configs.py

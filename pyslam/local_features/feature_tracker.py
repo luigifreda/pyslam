@@ -54,6 +54,7 @@ class FeatureTrackerTypes(SerializableEnum):
     MAST3R = 6  # "Grounding Image Matching in 3D with MASt3R" (Detector-Free)
     ROMA = 7  # "RoMa: Robust Dense Feature Matching" (Detector-Free, dense)
     TINY_ROMA = 8  # tiny-RoMa v1, XFeat backbone (Detector-Free, dense)
+    FLEXGLUE = 9  # FlexGlue, "FlexGlue: Sparse-to-Dense Feature Matching and Visual Disambiguation" (detector keypoints)
 
 
 def feature_tracker_factory(
@@ -300,6 +301,8 @@ class DescriptorFeatureTracker(FeatureTracker):
             self.matcher_type = FeatureMatcherTypes.XFEAT
         elif tracker_type == FeatureTrackerTypes.LIGHTGLUE:
             self.matcher_type = FeatureMatcherTypes.LIGHTGLUE
+        elif tracker_type == FeatureTrackerTypes.FLEXGLUE:
+            self.matcher_type = FeatureMatcherTypes.FLEXGLUE
         elif tracker_type == FeatureTrackerTypes.DES_FLANN:
             self.matcher_type = FeatureMatcherTypes.FLANN
         elif tracker_type == FeatureTrackerTypes.DES_BF:

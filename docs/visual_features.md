@@ -8,10 +8,12 @@ This page describes how pySLAM manages its visual models: the local features (de
   - [Overview](#overview)
   - [Quick start](#quick-start)
   - [How classic and learned features are managed](#how-classic-and-learned-features-are-managed)
+  - [Keypoint coordinate convention](#keypoint-coordinate-convention)
   - [Local features](#local-features)
     - [DeDoDe v2](#dedode-v2)
     - [RDD](#rdd)
   - [Matchers](#matchers)
+    - [Keypoint matcher: FlexGlue](#keypoint-matcher-flexglue)
     - [Detector-free matchers: RoMa and tiny-RoMa](#detector-free-matchers-roma-and-tiny-roma)
   - [Loop-closure descriptors](#loop-closure-descriptors)
   - [Runtime performance](#runtime-performance)
@@ -35,7 +37,7 @@ pySLAM groups its visual models in three kinds, which mirror the three kinds of 
 | Kind | Role | Classic methods | Learned methods | Selected with |
 | --- | --- | --- | --- | --- |
 | Local feature (`local_feature`) | detect keypoints and compute one descriptor per keypoint | ORB, ORB2, SIFT, ROOT_SIFT, SURF, AKAZE, KAZE, BRISK, FAST, Shi-Tomasi, ... (OpenCV and ORB-SLAM2 extractors) | SuperPoint, ALIKED, DISK, XFeat, R2D2, D2-Net, KeyNet, DeDoDe v2, RDD, ... | `FeatureTrackerConfigs` |
-| Pair matcher (`pair_matcher`) | associate the features of two images | brute force (BF), FLANN, LK optical flow | XFeat, LightGlue; detector-free LoFTR, MASt3R, RoMa, tiny-RoMa | the `tracker_type` of a `FeatureTrackerConfigs` preset |
+| Pair matcher (`pair_matcher`) | associate the features of two images | brute force (BF), FLANN, LK optical flow | XFeat, LightGlue, FlexGlue; detector-free LoFTR, MASt3R, RoMa, tiny-RoMa | the `tracker_type` of a `FeatureTrackerConfigs` preset |
 | Global descriptor (`global_descriptor`) | describe a whole image for loop detection | bags of words and aggregations of local descriptors (DBoW2, DBoW3, OBIndex2, iBoW, VLAD), SAD | NetVLAD, CosPlace, EigenPlaces, MegaLoc, SALAD, BoQ, ... | `LoopDetectorConfigs` |
 
 Speeds reported on this page are measured on an RTX A3000 laptop GPU.
@@ -74,14 +76,50 @@ In short: a preset names a detector, a descriptor and a matcher; the `FeatureMan
    - **Classic features** are created with the OpenCV factory functions of the locally built OpenCV (`cv2.ORB_create`, `cv2.SIFT_create`, `cv2.xfeatures2d.*`, ...). A few have small pyslam wrappers: `ORB2` (the ORB-SLAM2 extractor, compiled C++), `ROOT_SIFT` and Shi-Tomasi. Multi-scale detection uses each method's own pyramid or pyslam's `PyramidAdaptor`, and `BlockAdaptor` can spread keypoints over image tiles.
    - **Learned features** are pyslam wrappers deriving from `BaseFeature2D` ([feature_base.py](../pyslam/local_features/feature_base.py)), one file per method (`feature_superpoint.py`, `feature_aliked.py`, `feature_dedode.py`, `feature_rdd.py`, ...). The wrapper module, and with it torch, TensorFlow, kornia or the vendor repository, is imported the first time the feature is selected. Each wrapper loads its network and weights, converts the image to the network's input, and converts the network output back to `cv2.KeyPoint` arrays and float descriptors in original image coordinates. Torch-based detectors run on a long-lived inference thread (`PersistentThreadAdaptor`).
 3. `FeatureInfo` ([feature_types.py](../pyslam/local_features/feature_types.py)) exposes, per descriptor, the norm (Hamming for binary descriptors such as ORB, L2 for float descriptors such as SIFT and the learned ones) and the calibrated `max_descriptor_distance` used by the SLAM front end. Its tables are built from the registry.
-4. The `FeatureMatcher` matches descriptors: BF and FLANN work with classic and learned descriptors alike (using the norm from `FeatureInfo`); XFeat and LightGlue are learned matchers for their own features. Detector-free matchers (LoFTR, MASt3R, RoMa, tiny-RoMa) compute matches directly from the two images; one `DetectorFreeFeatureTracker` drives all of them. Its presets set `detector_type` and `descriptor_type` to `NONE`, so the tracker's `FeatureManager` loads no network and `detectAndCompute()` returns `(None, None)`.
+4. The `FeatureMatcher` matches descriptors: BF and FLANN work with classic and learned descriptors alike (using the norm from `FeatureInfo`); XFeat and LightGlue are learned matchers for their own features; FlexGlue matches the keypoints of any detector from the two images (it does not read the descriptors, which pyslam still uses for map-point search and loop closure). Detector-free matchers (LoFTR, MASt3R, RoMa, tiny-RoMa) compute matches directly from the two images; one `DetectorFreeFeatureTracker` drives all of them. Its presets set `detector_type` and `descriptor_type` to `NONE`, so the tracker's `FeatureManager` loads no network and `detectAndCompute()` returns `(None, None)`.
 5. Loop closure follows the same split: classic loop detectors aggregate the local descriptors of a keyframe into a bag of words (DBoW2/DBoW3, iBoW, OBIndex2) or a VLAD vector, while learned VPR detectors compute one global descriptor per image with a network, in the loop-detecting process.
 
 The [`pyslam.visual_models`](#model-catalog-and-inspection-tools) catalog describes all these integrations (constructor, capabilities, descriptor metric, dependency group, license and weights) without importing any of them. It is the single source of truth: the `FeatureManager` resolves its classes from it, `FeatureInfo` is built from it, and the installer and the tests read it. Its classes are shown in the diagram of [Model catalog and inspection tools](#model-catalog-and-inspection-tools).
 
+## Keypoint coordinate convention
+
+pySLAM keypoints use the OpenCV convention, consistent with the camera calibration: pixel centers are at integer coordinates. The frame measurements are the `cv2.KeyPoint` coordinates as they are, which are undistorted and unprojected with `(u - cx) / fx` (Python `PinholeCamera` and the C++ camera model), as in ORB-SLAM2. The corresponding pixel footprint is [-0.5, W - 0.5) x [-0.5, H - 0.5), although the camera visibility checks use [0, W) x [0, H) (as ORB-SLAM2's image bounds do). Wrappers whose upstream code uses the corner convention (pixel centers at i + 0.5, as in COLMAP, kornia's DeDoDe and romatch) convert their outputs to OpenCV coordinates with sub-pixel precision, and a matcher that reads keypoints receives them in its own convention.
+
+An offset that is inconsistent with the intrinsics biases the reconstructed rays, triangulation and reprojection residuals. Stereo disparities are biased only when the left and right offsets differ: a common offset cancels in uL - uR, though it still moves the rays. Translation-only correspondence tests cannot reveal a shared constant offset (q + d = (p + d) + t); maps with rotation or scaling can (residual (I - A) d).
+
+| Method | Upstream output | Conversion in pySLAM |
+| --- | --- | --- |
+| OpenCV features (ORB, SIFT, ...), ORB2, ALIKED, DISK, RDD, LightGlue-SIFT | OpenCV coordinates | none |
+| SuperPoint | integer heatmap indices, where the descriptors are also sampled (OpenCV coordinates) | none (a former +0.5 px shift was removed) |
+| XFeat | sub-pixel points on the input resized to multiples of 32, rescaled with x * s | kept sub-pixel (a former `int()` truncation was removed), exact rescaling (x + 0.5) * s - 0.5 |
+| DeDoDe v2 (kornia) | corner convention | -0.5 px |
+| Key.Net, KeyNet-AffNet-HardNet (kornia) | integer score-map indices at full resolution, x * s on the pyramid levels | kept sub-pixel (a former `int()` truncation, -0.5 px on average for the pyramid levels, was removed) |
+| RoMa, tiny-RoMa (romatch `to_pixel_coordinates`) | corner convention | -0.5 px |
+| all detector-free matchers (`DetectorFreeMatcher`) | points on the resized input | (x + 0.5) * s - 0.5 to the original image; matches are kept inside the pixel footprint |
+| FlexGlue (input keypoints) | expects the corner convention | +0.5 px on input |
+
+Pyramid levels are mapped back with `x * s` by ORB-SLAM2's extractor (ORB2), `PyramidAdaptor` and kornia's KeyNet, where an image resized with half-pixel sampling would need (x + 0.5) * s - 0.5. This approximation (0.5 * (s - 1) px, about 0.1 px at level 1 and 1.3 px at level 7 of a 1.2 pyramid) is kept as in ORB-SLAM2: it is below the level's localization uncertainty, which grows with the scale (sigma = sigma0 * s).
+
+How the conventions were verified:
+
+- Detectors: an image and its 180-degree rotation are detected, the second set is mapped back with (x, y) -> (W - 1 - x, H - 1 - y), and the median offset of mutual nearest keypoints is measured: 0 for OpenCV coordinates, +1 px for a half-pixel offset. Before -> after the fixes: SuperPoint +1.000 -> 0.000, DeDoDe +1.000 -> 0.000 (OpenCV ORB control: 0.000). XFeat and KeyNet are not rotation equivariant enough for this test (few mutual keypoints: 126 of 2000 for XFeat, 10 of 530 full-resolution KeyNet keypoints), and ALIKED's padding makes it unreliable; their conversions were checked in the code.
+- Matchers: a pair related by a 2x zoom is matched and the residual against the known affine map is measured (a half-pixel offset gives -0.5 px). RoMa after the fix: +0.05/-0.03 px. tiny-RoMa is noisier (+0.27/-0.20 px), after the same -0.5 px correction.
+- The LoFTR and MASt3R outputs were not audited separately; they share the corrected resized-to-original mapping.
+
+Consequences: SuperPoint, DeDoDe and RoMa/tiny-RoMa keypoints move by half a pixel, XFeat and KeyNet keypoints by up to 1 px, so golden outputs and baselines recorded before the change differ for these presets. Regression tests: `tests/local_features/test_keypoint_conventions.py` (conversions with fake models, the SuperPoint rotation test on a real image). Details: [fixes ledger](../benchmarking/benchmarks/visual_models/fixes-ledger.md).
+
 ## Local features
 
 Classic features need no model download. Learned features need their network weights, which are fetched on first use or by the model installer. A full list of the supported detectors and descriptors is in the [README](../README.md#supported-local-features), and the [model catalog](#model-catalog) table lists every local feature with its dependency group.
+
+The detector and descriptor types are defined in [feature_types.py](../pyslam/local_features/feature_types.py), and ready-made combinations are in `FeatureTrackerConfigs` ([feature_tracker_configs.py](../pyslam/local_features/feature_tracker_configs.py)). They fall into four groups:
+
+- Detectors only (paired with a separate descriptor or with the LK tracker): FAST, AGAST, GFTT, Shi-Tomasi, MSER, MSD, STAR/CenSurE, Harris-Laplace.
+- Classic detector-descriptors (OpenCV, no download): ORB, ORB2 (ORB-SLAM2 extractor), SIFT, RootSIFT, SURF (nonfree), BRISK, KAZE, AKAZE, and SIFT configured for LightGlue (`LIGHTGLUESIFT`).
+- Descriptors only, computed on the keypoints of any detector (for example `ORB2_FREAK`, `ORB2_BEBLID`, `ORB2_HARDNET`): FREAK, BEBLID, BoostDesc, DAISY, LATCH, LUCID, VGG, TFeat, HardNet, GeoDesc, SOSNet, L2-Net, Log-polar.
+- Learned detector-descriptors: SuperPoint, D2-Net, DELF, ContextDesc, LF-Net, R2D2, Key.Net (with HardNet), KeyNet-AffNet-HardNet (kornia), DISK, ALIKED, XFeat, DeDoDe v2 and RDD.
+
+The two subsections below cover DeDoDe v2 and RDD, the most recent additions.
 
 The DeDoDe v2 and RDD presets produce 2000 keypoints (the preset's `num_features`) with L2-normalized 256-D float descriptors, so they work with pyslam's BF/FLANN matchers, the descriptor-distance thresholds of the SLAM front end and the VPR loop detectors. Their `max_descriptor_distance` values were calibrated with the `main_feature_matching.py` rule (3 x sigma-MAD of matched descriptor distances) on 12 TUM/KITTI/EuRoC frame pairs.
 
@@ -104,7 +142,55 @@ On the calibration pairs RDD returns 338-678 ratio-test matches per KITTI pair (
 
 ## Matchers
 
-`feature_matcher_factory` ([feature_matcher.py](../pyslam/local_features/feature_matcher.py)) creates one `FeatureMatcher` subclass per `matcher_type`; each implements `_match_impl()`, and BF/FLANN are implemented in the base class. Descriptor-based matchers (BF, FLANN, XFeat, LightGlue) match the descriptors produced by the `FeatureManager`; detector-free matchers (LoFTR, MASt3R, RoMa, tiny-RoMa) take two images and return matched keypoints directly. A list of supported matchers is in the [README](../README.md#supported-matchers).
+`feature_matcher_factory` ([feature_matcher.py](../pyslam/local_features/feature_matcher.py)) creates one `FeatureMatcher` subclass per `matcher_type`; each implements `_match_impl()`, and BF/FLANN are implemented in the base class. Descriptor-based matchers (BF, FLANN, XFeat, LightGlue) match the descriptors produced by the `FeatureManager`; the keypoint matcher FlexGlue matches the `FeatureManager`'s keypoints through the two images; detector-free matchers (LoFTR, MASt3R, RoMa, tiny-RoMa) take two images and return matched keypoints directly. A list of supported matchers is in the [README](../README.md#supported-matchers).
+
+### Keypoint matcher: FlexGlue
+
+FlexGlue (Lindenberger et al., "FlexGlue: Sparse-to-Dense Feature Matching and Visual Disambiguation", 2026, `cvg/FlexGlue`) does not match descriptors. A DINOv3 ConvNeXt-B encodes each image into a stride-8 feature map, a transformer refines both maps jointly, and each keypoint of one image is mapped to a point of the other. With keypoints in both images, the matches are the mutual nearest neighbors of keypoints and predicted points (FlexGlue's `sparse=True` mode). In pyslam it takes the role of LightGlue: the detector still provides keypoints and descriptors, and only the pairwise matcher changes ([feature_matcher_flexglue.py](../pyslam/local_features/feature_matcher_flexglue.py)). Since the descriptors are kept, FlexGlue works with the descriptor-based map of `main_slam.py` (projection search, fusion, BoW and VPR loop closure), unlike the detector-free matchers.
+
+| Preset | Keypoints and descriptors | Notes |
+| --- | --- | --- |
+| `FLEXGLUE_ALIKED` | ALIKED | the detector used in FlexGlue's examples |
+| `FLEXGLUE_SUPERPOINT` | SuperPoint | |
+| `FLEXGLUE_ORB2` | ORB2 (8 levels) | ORB descriptors kept for DBoW2/DBoW3 loop closure |
+
+Any other `detector_type`/`descriptor_type` pair can be combined with `tracker_type=FeatureTrackerTypes.FLEXGLUE`. Preset keys forwarded to `FlexGlueMatcher`: `n_layers` (0-9, default 9; fewer layers are linearly faster), `long_side` (descriptor input, default 512 as in training), `filter_threshold` (0.1), `max_distance_px` (3.0, in descriptor-input pixels), `min_covisibility` (0.0: off), `mp` (`"float16"`, `"bfloat16"` or `None`), `feature_cache_size`, `bgr_input` (True), `use_compile`, `batch_chunk` (8) and `device`.
+
+Integration details:
+
+- Code: `cvg/FlexGlue` at a pinned commit, loaded from its source snapshot (pure PyTorch, nothing pip-installed). Weights: `flexglue.pth` (567 MB, v0.1 release), verified by SHA-256 and passed to FlexGlue as a local file; FlexGlue never downloads anything itself. Prefetch with `./scripts/install_visual_model.sh FLEXGLUE`.
+- Coordinates: FlexGlue uses the corner convention (pixel centers at i + 0.5), so pySLAM keypoints are shifted by +0.5 px on input and its matches are returned as indices into the original keypoints (see [Keypoint coordinate convention](#keypoint-coordinate-convention)).
+- Resolution: the images are resized with their aspect ratio preserved, both sides rounded to multiples of 32 (KITTI 1241x376 -> 512x160 at `long_side=512`). FlexGlue's default squashes to 512x512, and its own long-side resize floors the short side (KITTI -> 512x128).
+- Color: pyslam frames are BGR (`cv2.imread`) and are converted to RGB for DINOv3 (`bgr_input=False` for RGB sources).
+- Feature cache: the dense features of the last `PYSLAM_FLEXGLUE_FEATURE_CACHE` images (default 64, about 1-4 MB each on the device; 0 disables it) are kept. Local mapping matches each new keyframe against many covisible keyframes, so without the cache every pair would re-encode both images. The cache is keyed on the image pixel buffer (pointer, shape, strides, dtype) and validated by a pixel-sample fingerprint, so it also hits for the new zero-copy arrays the C++ core passes at every call.
+- Batching: `compute_frame_matches` (Python-core local mapping, relocalization, direct loop closing) matches a keyframe against its candidates in batched forwards (`PYSLAM_FLEXGLUE_BATCHED`, default on: FlexGlue has no adaptive pruning, so the matches equal the per-pair ones up to floating-point ties). The C++ core calls the matcher per pair, with the cache.
+- `FlexGlueMatcher.last_covisibility_score` holds FlexGlue's covisibility score of the last pair (the probability that both images show the same place), which can reject look-alike pairs (`min_covisibility`).
+- Memory: the model is built directly on the target device and the freed host heap is returned to the OS (`malloc_trim`), so loading it leaves about 0.15 GiB of host memory instead of 1.2 GiB.
+- License: the code is MIT. The weights contain the DINOv3 ConvNeXt-B backbone under the DINOv3 License: redistribution only together with the license, publications must acknowledge DINOv3, and ITAR, military and other trade-controlled end uses are excluded. The matcher and descriptor heads are MIT.
+
+Measured on an RTX A3000 laptop GPU that was thermally throttled (84-88 °C), so the times are indicative only. Pairs from `data/test_data`, with the same detector keypoints for both matchers: 4 KITTI pairs (three temporal pairs with growing baseline and one stereo pair), 3 TUM office pairs with growing baseline, and 3 `churchill` pairs with ground-truth homographies. Precision is the MAGSAC fundamental-matrix inlier rate at 1 px, or the fraction of matches within 3 px of the ground-truth homography. Time is per pair with the dense features of both images cached (an uncached image adds about 20 ms at KITTI size and 50 ms at TUM size).
+
+| Preset | KITTI precision | TUM precision | Homography precision | Pair ms (KITTI / TUM) | Peak GPU |
+| --- | --- | --- | --- | --- | --- |
+| LightGlue, ALIKED (`LIGHTGLUE_ALIKED`) | 0.910 | 0.615 | 0.929 | 7 / 6 | 0.2-0.4 GB |
+| `FLEXGLUE_ALIKED` | 0.896 | 0.847 | 0.954 | 43 / 129 | 0.7-0.8 GB |
+| `FLEXGLUE_ALIKED`, `n_layers=5` | 0.889 | 0.823 | 0.953 | 36 / 76 | 0.6 GB |
+| `FLEXGLUE_ALIKED`, `n_layers=3` | 0.868 | 0.761 | 0.927 | 27 / 73 | 0.5-0.6 GB |
+| `FLEXGLUE_ALIKED`, `long_side=640` | 0.927 | 0.902 | 0.960 | 83 / 340 | 0.7-0.8 GB |
+| LightGlue, SuperPoint (`LIGHTGLUE`) | 0.833 | 0.507 | 0.836 | 11 / 14 | 0.1-0.2 GB |
+| `FLEXGLUE_SUPERPOINT` | 0.838 | 0.759 | 0.878 | 56 / 192 | 0.7-0.8 GB |
+| `FLEXGLUE_ORB2` | 0.788 | 0.816 | 0.884 | 81 / 240 | 0.7-0.8 GB |
+
+FlexGlue gains most where LightGlue is weak: on the TUM pairs the precision rises from 0.62 to 0.85 with ALIKED and from 0.51 to 0.76 with SuperPoint; on the widest-baseline TUM pair it goes from 0.35 to 0.79. On KITTI both are equivalent. It is 6-21x slower than LightGlue per pair. Batched matching returned the same matches as per-pair matching for ALIKED and SuperPoint (about 99% for ORB2) and was 0-37% faster, but slower with `n_layers=5`.
+
+SLAM smoke runs (60 frames, GPU, SAD loop detector, all rows accepted, no tracking loss), ATE RMSE:
+
+| Preset | KITTI stereo, C++ core | KITTI stereo, Python core | TUM RGB-D, C++ core | TUM RGB-D, Python core |
+| --- | --- | --- | --- | --- |
+| `LIGHTGLUE_ALIKED` | 0.219 m | 0.256 m | 5.4 mm | 6.3 mm |
+| `FLEXGLUE_ALIKED` | 0.237 m | 0.239 m | 6.6 mm | 7.0 mm |
+
+Short runs on easy sequences do not show FlexGlue's pair-level advantage; they show that the integration works with both cores. KITTI stereo builds two matcher instances (left and right trackers), as with LightGlue. Evidence: `benchmarking/benchmarks/visual_models/pair-flexglue-gpu.json` and `sequence-smoke-flexglue-gpu.json`.
 
 ### Detector-free matchers: RoMa and tiny-RoMa
 
@@ -117,17 +203,47 @@ Both are built on `DetectorFreeMatcher` ([feature_matcher_detector_free.py](../p
 | RoMa | median 0.03-0.05 px, 100% < 1 px | 1.0-1.2 s | 4.3 GB |
 | tiny-RoMa | median 0.42-0.44 px, 85-89% < 1 px | 25-31 ms | 0.3-0.4 GB |
 
-Matches are sampled from the dense certainty map with `torch.multinomial` (as upstream), so outputs vary from run to run.
+Matches are sampled from the dense certainty map with `torch.multinomial` (as upstream), so outputs vary from run to run. The shift test above cannot detect a constant offset; romatch's corner-convention coordinates are converted as described in [Keypoint coordinate convention](#keypoint-coordinate-convention).
 
 ## Loop-closure descriptors
 
-`LoopDetectorConfigs` selects a global descriptor type and, for the bag-of-words and VLAD detectors, the local-descriptor aggregation and its vocabulary. Learned place-recognition (VPR) detectors derive from `LoopDetectorVprBase` ([loop_detector_vpr.py](../pyslam/loop_closing/loop_detector_vpr.py)), need no vocabulary and run in the loop-detecting process. The DINOv2-based descriptors use [global_feature_torchhub.py](../pyslam/loop_closing/global_feature_torchhub.py), one extractor for torch.hub models pinned to an upstream commit:
+`LoopDetectorConfigs` ([loop_detector_configs.py](../pyslam/loop_closing/loop_detector_configs.py)) selects a global descriptor type (`GlobalDescriptorType`) and, for the aggregation-based detectors, the local-descriptor aggregation and its vocabulary. The presets fall into two families.
 
-| Model | Preset | Source (pinned) | Descriptor | License | GPU ms/frame |
+**Aggregation of local descriptors.** These detectors build the image descriptor from a set of local descriptors (`LocalDescriptorAggregationType`). By default they reuse the front-end keypoint descriptors, so they cost little extra computation but depend on the front-end feature type. The `_INDEPENDENT` variants extract their own ORB2 features instead, so they work with any front end.
+
+| Preset | Aggregation | Local descriptors | Vocabulary |
+| --- | --- | --- | --- |
+| `DBOW2`, `DBOW2_INDEPENDENT` | Bag of binary words (DBoW2) | ORB | ORB vocabulary (downloaded) |
+| `DBOW3`, `DBOW3_INDEPENDENT` | Bag of words (DBoW3) | Front end or ORB2 | ORB vocabulary (downloaded) |
+| `VLAD`, `VLAD_INDEPENDENT` | Vector of Locally Aggregated Descriptors | Front end or ORB2 | ORB vocabulary (downloaded) |
+| `OBINDEX2` | Online binary image index | Front end, binarized if needed | Built incrementally |
+| `IBOW`, `IBOW_INDEPENDENT` | Incremental bags of binary words, on OBIndex2 | Front end or ORB2, binarized if needed | Built incrementally |
+
+A prebuilt vocabulary must match the local descriptor type, so with the shipped ORB vocabularies `DBOW2`, `DBOW3` and `VLAD` need an ORB-like front end, or their `_INDEPENDENT` variant.
+
+**Global descriptors computed from the image.** These detectors compute one descriptor per image with their own model, independently of the front-end features, and need no vocabulary.
+
+| Preset | Method |
+| --- | --- |
+| `SAD` | Sum of Absolute Differences on a downsampled image (no learning) |
+| `ALEXNET` | AlexNet conv3 features |
+| `HDC_DELF` | DELF local features aggregated with Hyperdimensional Computing, all inside the extractor |
+| `NETVLAD` | NetVLAD (Patch-NetVLAD extractor) |
+| `COSPLACE` | CosPlace (ResNet-50, 2048-d) |
+| `EIGENPLACES` | EigenPlaces (ResNet-50, 2048-d) |
+| `MEGALOC` | MegaLoc (DINOv2) |
+| `SALAD` | DINOv2 + optimal-transport aggregation |
+| `BOQ` | DINOv2 + Bag-of-Queries aggregation |
+
+Several of these models aggregate features internally (HDC over DELF, NetVLAD, SALAD, BoQ), but that aggregation is part of the extractor: what pyslam receives is a single image-level vector. `HDC_DELF` and `ALEXNET` are too slow to keep up with SLAM; test them with [example_loop_detecting_process.py](../examples/loopclosing/example_loop_detecting_process.py).
+
+The image-based (VPR) detectors derive from `LoopDetectorVprBase` ([loop_detector_vpr.py](../pyslam/loop_closing/loop_detector_vpr.py)), need no vocabulary and run in the loop-detecting process. SAD, AlexNet, HDC-DELF, NetVLAD, CosPlace and EigenPlaces come from the extractors in [thirdparty/vpr](../thirdparty/vpr/feature_extraction); CosPlace and EigenPlaces load their models from torch.hub without a pinned commit. MegaLoc is loaded by [global_feature_megaloc.py](../pyslam/loop_closing/global_feature_megaloc.py) from torch.hub, also without a pinned commit. SALAD and BoQ use [global_feature_torchhub.py](../pyslam/loop_closing/global_feature_torchhub.py), one extractor for torch.hub models pinned to an upstream commit. The three DINOv2-based models compare as follows:
+
+| Model | Preset | Source | Descriptor | License | GPU ms/frame |
 | --- | --- | --- | --- | --- | --- |
-| SALAD | `LoopDetectorConfigs.SALAD` | `serizba/salad@6aede13a`, release v1.0.0 | 8448 | GPL-3.0 | 36 |
-| BoQ (DINOv2) | `LoopDetectorConfigs.BOQ` | `amaralibey/Bag-of-Queries@1a4965ea`, release v1.0 | 12288 | MIT | 38 |
-| MegaLoc | `LoopDetectorConfigs.MEGALOC` | `gmberton/MegaLoc` | 8448 | MIT | 106 |
+| SALAD | `LoopDetectorConfigs.SALAD` | `serizba/salad@6aede13a` (pinned), release v1.0.0 | 8448 | GPL-3.0 | 36 |
+| BoQ (DINOv2) | `LoopDetectorConfigs.BOQ` | `amaralibey/Bag-of-Queries@1a4965ea` (pinned), release v1.0 | 12288 | MIT | 38 |
+| MegaLoc | `LoopDetectorConfigs.MEGALOC` | `gmberton/MegaLoc` (not pinned) | 8448 | MIT | 106 |
 
 On TUM `long_office_household`, nearby frames score 0.82-0.90 (SALAD) and 0.69-0.84 (BoQ) cosine similarity, against 0.05-0.43 for distant places. Both pass headless ORB2 SLAM smoke runs on TUM and KITTI.
 
@@ -161,7 +277,7 @@ These options are **off by default**. They are enabled per run with environment 
 | --- | --- | --- | --- | --- |
 | GPU nearest-neighbour matcher | `PYSLAM_GPU_NN_MATCHER=1` | BF/FLANN matching of float (L2) descriptors on the GPU, with the same one-to-one ratio-test semantics as the default C++ path | 5-10x faster per pair: ALIKED 4.4 -> 0.9 ms, DeDoDe 19.9 -> 2.1 ms | identical matches on all tested pairs; rounding can flip rare near-ties; exact instead of approximate when replacing FLANN |
 | Batched LightGlue | `PYSLAM_LIGHTGLUE_BATCHED=1` | matches one keyframe against all candidate keyframes of `compute_frame_matches` in one masked forward | no speedup here: 10-20% slower than per-pair (pyslam's LightGlue has only 2 layers; masked attention cannot use the fused flash kernel) | no adaptive early stopping/pruning; 11 of 12 test pairs identical, one differed by 1 of 592 matches |
-| torch.compile | `PYSLAM_TORCH_COMPILE=1` (backend: `PYSLAM_TORCH_COMPILE_BACKEND=inductor` or `tensorrt`) | compiles the SuperPoint, XFeat and ALIKED networks and LightGlue (upstream static-length compile) | no benefit here: extraction within ±5%, LightGlue matching 7.8 -> 11.3 ms (padding); 4-16 s compile at first call | 99.3-99.9% of keypoints identical (order can change); LightGlue pruning disabled |
+| torch.compile | `PYSLAM_TORCH_COMPILE=1` (backend: `PYSLAM_TORCH_COMPILE_BACKEND=inductor` or `tensorrt`) | compiles the SuperPoint, XFeat and ALIKED networks, LightGlue and FlexGlue (upstream static-length compile) | no benefit here: extraction within ±5%, LightGlue matching 7.8 -> 11.3 ms (padding); 4-16 s compile at first call | 99.3-99.9% of keypoints identical (order can change); LightGlue pruning disabled |
 
 SLAM smoke runs with each option enabled (60 frames, GPU): GPU NN matcher with ALIKED on KITTI stereo, all rows accepted, ATE 0.257 m (default 0.256 m), median tracking 74 ms (default 90 ms); batched LightGlue with SuperPoint on KITTI (Python core), all rows accepted, ATE 0.232 m; torch.compile with ALIKED on TUM, all rows accepted, ATE 5.4 mm, tracking 41 ms (default 45 ms). Evidence: `benchmarking/benchmarks/visual_models/sequence-smoke-optional-accelerations-gpu.json`.
 
@@ -170,11 +286,12 @@ Notes:
 - torch.compile's inductor backend starts parallel compile workers; set `TORCHINDUCTOR_COMPILE_THREADS=1` to limit their memory (one smoke run exceeded 13 GB aggregate RSS without it).
 - The GPU matcher applies wherever the Python `FeatureMatcher` matches float descriptors: initialization, relocalization, loop closing, `main_feature_matching.py` and the Python core. The C++ core's internal projection/triangulation matching is not affected.
 - Batched LightGlue applies to `compute_frame_matches` (Python-core local mapping, relocalization, direct loop closing). The C++ core's local mapping matches pairs natively.
+- Batched FlexGlue matching is on by default (`PYSLAM_FLEXGLUE_BATCHED=0` disables it), see [Keypoint matcher: FlexGlue](#keypoint-matcher-flexglue).
 - The TensorRT backend requires `torch_tensorrt`, which is not installed by pyslam; without it the option prints a warning and runs uncompiled. Any compilation failure also falls back to eager mode for the rest of the run.
 
 ## Installing models
 
-Classic features need no installation beyond the standard build. Most learned integrations are installed by the standard installers (`install_all*.sh`, `install_thirdparty.sh`, git submodules, pip pins), whose behavior is protected by `tests/local_features/test_visual_model_contract.py`. Models integrated through pinned sources (DeDoDe, RDD, RoMa, tiny-RoMa, SALAD, BoQ, MegaLoc, LoFTR weights) are installed by the registry:
+Classic features need no installation beyond the standard build. Most learned integrations are installed by the standard installers (`install_all*.sh`, `install_thirdparty.sh`, git submodules, pip pins), whose behavior is protected by `tests/local_features/test_visual_model_contract.py`. Models integrated through pinned sources (DeDoDe, RDD, FlexGlue, RoMa, tiny-RoMa, SALAD, BoQ, MegaLoc, LoFTR weights) are installed by the registry:
 
 ```bash
 ./scripts/install_visual_model.sh --list          # self-installing models and their groups
@@ -312,6 +429,7 @@ The License column summarizes the licenses of each model's upstream code and wei
 | MAST3R | pair_matcher | no | dense_matchers | CC BY-NC-SA 4.0, non-commercial (naver/mast3r) |
 | ROMA | pair_matcher | no | dense_matchers | code and weights MIT; DINOv2 Apache-2.0; tiny-RoMa uses pyslam's vendored XFeat (Apache-2.0) |
 | TINY_ROMA | pair_matcher | no | dense_matchers | code and weights MIT; DINOv2 Apache-2.0; tiny-RoMa uses pyslam's vendored XFeat (Apache-2.0) |
+| FLEXGLUE | pair_matcher | no | core | code MIT (cvg/FlexGlue); weights flexglue.pth: matcher and descriptor heads MIT, DINOv3 ConvNeXt-B backbone under the DINOv3 License (redistribution only with the license, publications must acknowledge DINOv3, no ITAR/military end uses); the paired local feature keeps its own license |
 | MEGALOC | global_descriptor | no | vpr | MIT (gmberton/MegaLoc) |
 | COSPLACE | global_descriptor | no | vpr | wrapper GPL-3.0 (VPR_Tutorial); CosPlace code and weights MIT (gmberton/CosPlace) |
 | EIGENPLACES | global_descriptor | no | vpr | wrapper GPL-3.0 (VPR_Tutorial); EigenPlaces code and weights MIT (gmberton/EigenPlaces) |

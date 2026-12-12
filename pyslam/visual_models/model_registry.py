@@ -183,6 +183,7 @@ _SELF_INSTALLING = {
     ("local_feature", "RDD"): (("num_features", 16), ("device", "cpu")),
     ("pair_matcher", "ROMA"): (("device", "cpu"),),
     ("pair_matcher", "TINY_ROMA"): (("device", "cpu"),),
+    ("pair_matcher", "FLEXGLUE"): (("device", "cpu"),),
     ("global_descriptor", "SALAD"): (("device", "cpu"),),
     ("global_descriptor", "BOQ"): (("device", "cpu"),),
     ("global_descriptor", "MEGALOC"): (("device", "cpu"),),
@@ -217,6 +218,7 @@ def _build_specs():
         ("MAST3R", "Mast3RMatcher", "dense_matchers", "mast3r"),
         ("ROMA", "feature_matcher_detector_free:RoMaMatcher", "dense_matchers", "roma"),
         ("TINY_ROMA", "feature_matcher_detector_free:TinyRoMaMatcher", "dense_matchers", "roma"),
+        ("FLEXGLUE", "feature_matcher_flexglue:FlexGlueMatcher", "core", "flexglue"),
     ):
         module_cls = cls if cls is None or ":" in cls else f"feature_matcher:{cls}"
         detector_free = name in _DETECTOR_FREE_MATCHERS

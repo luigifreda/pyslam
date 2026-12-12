@@ -109,7 +109,8 @@ class TrackerDispatchTest(unittest.TestCase):
 
     def test_descriptor_and_lk_types(self):
         expected = {"DES_BF": FeatureMatcherTypes.BF, "DES_FLANN": FeatureMatcherTypes.FLANN,
-                    "XFEAT": FeatureMatcherTypes.XFEAT, "LIGHTGLUE": FeatureMatcherTypes.LIGHTGLUE}
+                    "XFEAT": FeatureMatcherTypes.XFEAT, "LIGHTGLUE": FeatureMatcherTypes.LIGHTGLUE,
+                    "FLEXGLUE": FeatureMatcherTypes.FLEXGLUE}
         for name, matcher_type in expected.items():
             with self.subTest(tracker=name):
                 tracker, _ = self.create(ft.FeatureTrackerTypes[name])

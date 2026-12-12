@@ -1,0 +1,1384 @@
+{
+ "device": "NVIDIA RTX A3000 12GB Laptop GPU",
+ "torch": "2.8.0+cu128",
+ "runs": [
+  {
+   "name": "LIGHTGLUE_ALIKED",
+   "rows": [
+    {
+     "preset": "LIGHTGLUE_ALIKED",
+     "pair": "kitti 12-13",
+     "kps": [
+      1012,
+      1034
+     ],
+     "matches": 715,
+     "precision": 0.9454545454545454,
+     "ms": 7.785506983054802,
+     "cold_ms": 7.785506983054802,
+     "peak_mib": 181.126953125,
+     "covisibility": null
+    },
+    {
+     "preset": "LIGHTGLUE_ALIKED",
+     "pair": "kitti 12-14",
+     "kps": [
+      1012,
+      1057
+     ],
+     "matches": 593,
+     "precision": 0.9342327150084317,
+     "ms": 7.363131997408345,
+     "cold_ms": 7.363131997408345,
+     "peak_mib": 183.7861328125,
+     "covisibility": null
+    },
+    {
+     "preset": "LIGHTGLUE_ALIKED",
+     "pair": "kitti 12-17",
+     "kps": [
+      1012,
+      1140
+     ],
+     "matches": 372,
+     "precision": 0.8198924731182796,
+     "ms": 7.357992988545448,
+     "cold_ms": 7.357992988545448,
+     "peak_mib": 189.478515625,
+     "covisibility": null
+    },
+    {
+     "preset": "LIGHTGLUE_ALIKED",
+     "pair": "kitti stereo 12",
+     "kps": [
+      1012,
+      940
+     ],
+     "matches": 727,
+     "precision": 0.9408528198074277,
+     "ms": 6.774964014766738,
+     "cold_ms": 6.774964014766738,
+     "peak_mib": 172.0517578125,
+     "covisibility": null
+    },
+    {
+     "preset": "LIGHTGLUE_ALIKED",
+     "pair": "tum 0-1",
+     "kps": [
+      857,
+      634
+     ],
+     "matches": 363,
+     "precision": 0.8677685950413223,
+     "ms": 5.696523992810398,
+     "cold_ms": 5.696523992810398,
+     "peak_mib": 133.9169921875,
+     "covisibility": null
+    },
+    {
+     "preset": "LIGHTGLUE_ALIKED",
+     "pair": "tum 0-2",
+     "kps": [
+      857,
+      643
+     ],
+     "matches": 221,
+     "precision": 0.6244343891402715,
+     "ms": 5.962067982181907,
+     "cold_ms": 5.962067982181907,
+     "peak_mib": 134.58349609375,
+     "covisibility": null
+    },
+    {
+     "preset": "LIGHTGLUE_ALIKED",
+     "pair": "tum 0-3",
+     "kps": [
+      857,
+      969
+     ],
+     "matches": 82,
+     "precision": 0.35365853658536583,
+     "ms": 6.715397990774363,
+     "cold_ms": 6.715397990774363,
+     "peak_mib": 160.46533203125,
+     "covisibility": null
+    },
+    {
+     "preset": "LIGHTGLUE_ALIKED",
+     "pair": "churchill 1-2",
+     "kps": [
+      1987,
+      1742
+     ],
+     "matches": 1081,
+     "precision": 0.9481961147086031,
+     "ms": 12.661197019042447,
+     "cold_ms": 12.661197019042447,
+     "peak_mib": 343.92431640625,
+     "covisibility": null
+    },
+    {
+     "preset": "LIGHTGLUE_ALIKED",
+     "pair": "churchill 1-3",
+     "kps": [
+      1987,
+      1884
+     ],
+     "matches": 995,
+     "precision": 0.8994974874371859,
+     "ms": 13.042061007581651,
+     "cold_ms": 13.042061007581651,
+     "peak_mib": 350.1416015625,
+     "covisibility": null
+    },
+    {
+     "preset": "LIGHTGLUE_ALIKED",
+     "pair": "churchill 1-4",
+     "kps": [
+      1987,
+      2000
+     ],
+     "matches": 1113,
+     "precision": 0.9380053908355795,
+     "ms": 13.379127980442718,
+     "cold_ms": 13.379127980442718,
+     "peak_mib": 379.369140625,
+     "covisibility": null
+    }
+   ],
+   "batch": null
+  },
+  {
+   "name": "FLEXGLUE_ALIKED",
+   "rows": [
+    {
+     "preset": "FLEXGLUE_ALIKED",
+     "pair": "kitti 12-13",
+     "kps": [
+      1012,
+      1034
+     ],
+     "matches": 644,
+     "precision": 0.9409937888198758,
+     "ms": 42.553250008495525,
+     "cold_ms": 79.71154601546004,
+     "peak_mib": 704.2529296875,
+     "covisibility": 0.9994229674339294
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED",
+     "pair": "kitti 12-14",
+     "kps": [
+      1012,
+      1057
+     ],
+     "matches": 594,
+     "precision": 0.9208754208754208,
+     "ms": 42.273842002032325,
+     "cold_ms": 80.02054202370346,
+     "peak_mib": 704.2529296875,
+     "covisibility": 0.9993892908096313
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED",
+     "pair": "kitti 12-17",
+     "kps": [
+      1012,
+      1140
+     ],
+     "matches": 439,
+     "precision": 0.765375854214123,
+     "ms": 43.41624499647878,
+     "cold_ms": 80.52376899286173,
+     "peak_mib": 704.25341796875,
+     "covisibility": 0.999855637550354
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED",
+     "pair": "kitti stereo 12",
+     "kps": [
+      1012,
+      940
+     ],
+     "matches": 666,
+     "precision": 0.9579579579579579,
+     "ms": 49.37028599670157,
+     "cold_ms": 95.95805298886262,
+     "peak_mib": 704.251953125,
+     "covisibility": 0.9990360140800476
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED",
+     "pair": "tum 0-1",
+     "kps": [
+      857,
+      634
+     ],
+     "matches": 356,
+     "precision": 0.8820224719101124,
+     "ms": 113.08969298261218,
+     "cold_ms": 203.03045300533995,
+     "peak_mib": 765.56005859375,
+     "covisibility": 0.9997174739837646
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED",
+     "pair": "tum 0-2",
+     "kps": [
+      857,
+      643
+     ],
+     "matches": 217,
+     "precision": 0.8663594470046083,
+     "ms": 129.13939999998547,
+     "cold_ms": 237.48146599973552,
+     "peak_mib": 765.560546875,
+     "covisibility": 0.9996505975723267
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED",
+     "pair": "tum 0-3",
+     "kps": [
+      857,
+      969
+     ],
+     "matches": 158,
+     "precision": 0.7911392405063291,
+     "ms": 141.92059700144455,
+     "cold_ms": 213.33671800675802,
+     "peak_mib": 765.56298828125,
+     "covisibility": 0.9996911287307739
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED",
+     "pair": "churchill 1-2",
+     "kps": [
+      1987,
+      1742
+     ],
+     "matches": 1059,
+     "precision": 0.9716713881019831,
+     "ms": 133.80172799224965,
+     "cold_ms": 243.88488099793904,
+     "peak_mib": 765.07763671875,
+     "covisibility": 0.9996435046195984
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED",
+     "pair": "churchill 1-3",
+     "kps": [
+      1987,
+      1884
+     ],
+     "matches": 998,
+     "precision": 0.9308617234468938,
+     "ms": 164.51854800106958,
+     "cold_ms": 264.7781190171372,
+     "peak_mib": 765.07861328125,
+     "covisibility": 0.9997644424438477
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED",
+     "pair": "churchill 1-4",
+     "kps": [
+      1987,
+      2000
+     ],
+     "matches": 1121,
+     "precision": 0.9598572702943801,
+     "ms": 191.8203580135014,
+     "cold_ms": 232.90577498846687,
+     "peak_mib": 765.07958984375,
+     "covisibility": 0.9997787475585938
+    }
+   ],
+   "batch": {
+    "serial_ms": 355.38404100225307,
+    "batch_ms": 322.7651510096621,
+    "pairs": [
+     [
+      644,
+      644,
+      644
+     ],
+     [
+      594,
+      595,
+      594
+     ],
+     [
+      439,
+      439,
+      439
+     ],
+     [
+      666,
+      666,
+      666
+     ],
+     [
+      644,
+      644,
+      644
+     ],
+     [
+      594,
+      595,
+      594
+     ]
+    ]
+   }
+  },
+  {
+   "name": "FLEXGLUE_ALIKED n_layers=5",
+   "rows": [
+    {
+     "preset": "FLEXGLUE_ALIKED n_layers=5",
+     "pair": "kitti 12-13",
+     "kps": [
+      1012,
+      1034
+     ],
+     "matches": 648,
+     "precision": 0.933641975308642,
+     "ms": 32.34510601032525,
+     "cold_ms": 78.23813401046209,
+     "peak_mib": 573.681640625,
+     "covisibility": 0.9991670846939087
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED n_layers=5",
+     "pair": "kitti 12-14",
+     "kps": [
+      1012,
+      1057
+     ],
+     "matches": 595,
+     "precision": 0.9058823529411765,
+     "ms": 35.50834700581618,
+     "cold_ms": 83.74746100162156,
+     "peak_mib": 573.681640625,
+     "covisibility": 0.9988102316856384
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED n_layers=5",
+     "pair": "kitti 12-17",
+     "kps": [
+      1012,
+      1140
+     ],
+     "matches": 424,
+     "precision": 0.7617924528301887,
+     "ms": 35.794885974610224,
+     "cold_ms": 85.4898499965202,
+     "peak_mib": 573.68212890625,
+     "covisibility": 0.9994679689407349
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED n_layers=5",
+     "pair": "kitti stereo 12",
+     "kps": [
+      1012,
+      940
+     ],
+     "matches": 661,
+     "precision": 0.9546142208774584,
+     "ms": 35.87766201235354,
+     "cold_ms": 84.88146497984417,
+     "peak_mib": 573.6806640625,
+     "covisibility": 0.9985494017601013
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED n_layers=5",
+     "pair": "tum 0-1",
+     "kps": [
+      857,
+      634
+     ],
+     "matches": 350,
+     "precision": 0.8714285714285714,
+     "ms": 75.66995898378082,
+     "cold_ms": 167.28291599429213,
+     "peak_mib": 631.44091796875,
+     "covisibility": 0.9995507001876831
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED n_layers=5",
+     "pair": "tum 0-2",
+     "kps": [
+      857,
+      643
+     ],
+     "matches": 222,
+     "precision": 0.8333333333333334,
+     "ms": 74.7495680116117,
+     "cold_ms": 180.76139799086377,
+     "peak_mib": 631.44140625,
+     "covisibility": 0.999260425567627
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED n_layers=5",
+     "pair": "tum 0-3",
+     "kps": [
+      857,
+      969
+     ],
+     "matches": 153,
+     "precision": 0.7647058823529411,
+     "ms": 83.96604799781926,
+     "cold_ms": 193.63123399671167,
+     "peak_mib": 631.44384765625,
+     "covisibility": 0.9991976618766785
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED n_layers=5",
+     "pair": "churchill 1-2",
+     "kps": [
+      1987,
+      1742
+     ],
+     "matches": 1054,
+     "precision": 0.969639468690702,
+     "ms": 88.74349598772824,
+     "cold_ms": 230.68621702259406,
+     "peak_mib": 630.95849609375,
+     "covisibility": 0.9995765686035156
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED n_layers=5",
+     "pair": "churchill 1-3",
+     "kps": [
+      1987,
+      1884
+     ],
+     "matches": 996,
+     "precision": 0.928714859437751,
+     "ms": 89.66023399261758,
+     "cold_ms": 230.77805200591683,
+     "peak_mib": 630.95947265625,
+     "covisibility": 0.9996082186698914
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED n_layers=5",
+     "pair": "churchill 1-4",
+     "kps": [
+      1987,
+      2000
+     ],
+     "matches": 1125,
+     "precision": 0.96,
+     "ms": 89.09310199669562,
+     "cold_ms": 231.62363399751484,
+     "peak_mib": 630.96044921875,
+     "covisibility": 0.9995517730712891
+    }
+   ],
+   "batch": {
+    "serial_ms": 211.81047800928354,
+    "batch_ms": 242.72723999456502,
+    "pairs": [
+     [
+      648,
+      648,
+      648
+     ],
+     [
+      595,
+      595,
+      595
+     ],
+     [
+      424,
+      424,
+      424
+     ],
+     [
+      661,
+      661,
+      661
+     ],
+     [
+      648,
+      648,
+      648
+     ],
+     [
+      595,
+      595,
+      595
+     ]
+    ]
+   }
+  },
+  {
+   "name": "FLEXGLUE_ALIKED n_layers=3",
+   "rows": [
+    {
+     "preset": "FLEXGLUE_ALIKED n_layers=3",
+     "pair": "kitti 12-13",
+     "kps": [
+      1012,
+      1034
+     ],
+     "matches": 656,
+     "precision": 0.9344512195121951,
+     "ms": 24.360026989597827,
+     "cold_ms": 74.42558798356913,
+     "peak_mib": 504.3720703125,
+     "covisibility": 0.9996160864830017
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED n_layers=3",
+     "pair": "kitti 12-14",
+     "kps": [
+      1012,
+      1057
+     ],
+     "matches": 588,
+     "precision": 0.8656462585034014,
+     "ms": 25.083591986913234,
+     "cold_ms": 89.14926499710418,
+     "peak_mib": 504.3720703125,
+     "covisibility": 0.9996709823608398
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED n_layers=3",
+     "pair": "kitti 12-17",
+     "kps": [
+      1012,
+      1140
+     ],
+     "matches": 395,
+     "precision": 0.7164556962025317,
+     "ms": 28.722324001137167,
+     "cold_ms": 80.07672301027924,
+     "peak_mib": 504.37255859375,
+     "covisibility": 0.9992772340774536
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED n_layers=3",
+     "pair": "kitti stereo 12",
+     "kps": [
+      1012,
+      940
+     ],
+     "matches": 670,
+     "precision": 0.9552238805970149,
+     "ms": 37.49421701650135,
+     "cold_ms": 111.81064302218147,
+     "peak_mib": 504.37109375,
+     "covisibility": 0.9998590350151062
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED n_layers=3",
+     "pair": "tum 0-1",
+     "kps": [
+      857,
+      634
+     ],
+     "matches": 355,
+     "precision": 0.8647887323943662,
+     "ms": 77.41971599170938,
+     "cold_ms": 159.73636199487373,
+     "peak_mib": 562.88134765625,
+     "covisibility": 0.9992642402648926
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED n_layers=3",
+     "pair": "tum 0-2",
+     "kps": [
+      857,
+      643
+     ],
+     "matches": 218,
+     "precision": 0.7568807339449541,
+     "ms": 73.06757202604786,
+     "cold_ms": 227.0978940068744,
+     "peak_mib": 562.8818359375,
+     "covisibility": 0.9993586540222168
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED n_layers=3",
+     "pair": "tum 0-3",
+     "kps": [
+      857,
+      969
+     ],
+     "matches": 142,
+     "precision": 0.6619718309859155,
+     "ms": 72.6124309876468,
+     "cold_ms": 192.4071980174631,
+     "peak_mib": 562.88427734375,
+     "covisibility": 0.9984400272369385
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED n_layers=3",
+     "pair": "churchill 1-2",
+     "kps": [
+      1987,
+      1742
+     ],
+     "matches": 1064,
+     "precision": 0.9595864661654135,
+     "ms": 69.87243698677048,
+     "cold_ms": 188.95884600351565,
+     "peak_mib": 562.89892578125,
+     "covisibility": 0.9989229440689087
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED n_layers=3",
+     "pair": "churchill 1-3",
+     "kps": [
+      1987,
+      1884
+     ],
+     "matches": 989,
+     "precision": 0.9029322548028311,
+     "ms": 70.57895697653294,
+     "cold_ms": 256.47874001879245,
+     "peak_mib": 562.89990234375,
+     "covisibility": 0.9989017248153687
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED n_layers=3",
+     "pair": "churchill 1-4",
+     "kps": [
+      1987,
+      2000
+     ],
+     "matches": 1112,
+     "precision": 0.9181654676258992,
+     "ms": 71.83069299208,
+     "cold_ms": 265.1725670148153,
+     "peak_mib": 562.90087890625,
+     "covisibility": 0.9987319707870483
+    }
+   ],
+   "batch": {
+    "serial_ms": 210.83886400447227,
+    "batch_ms": 133.04020301438868,
+    "pairs": [
+     [
+      656,
+      656,
+      656
+     ],
+     [
+      588,
+      588,
+      586
+     ],
+     [
+      395,
+      395,
+      394
+     ],
+     [
+      670,
+      670,
+      670
+     ],
+     [
+      656,
+      656,
+      656
+     ],
+     [
+      588,
+      588,
+      586
+     ]
+    ]
+   }
+  },
+  {
+   "name": "FLEXGLUE_ALIKED long_side=640",
+   "rows": [
+    {
+     "preset": "FLEXGLUE_ALIKED long_side=640",
+     "pair": "kitti 12-13",
+     "kps": [
+      1012,
+      1034
+     ],
+     "matches": 665,
+     "precision": 0.9533834586466166,
+     "ms": 81.63937600329518,
+     "cold_ms": 154.73623501020484,
+     "peak_mib": 716.6806640625,
+     "covisibility": 0.9996927380561829
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED long_side=640",
+     "pair": "kitti 12-14",
+     "kps": [
+      1012,
+      1057
+     ],
+     "matches": 590,
+     "precision": 0.9389830508474576,
+     "ms": 81.90070101409219,
+     "cold_ms": 163.4671259962488,
+     "peak_mib": 716.6806640625,
+     "covisibility": 0.9998029470443726
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED long_side=640",
+     "pair": "kitti 12-17",
+     "kps": [
+      1012,
+      1140
+     ],
+     "matches": 419,
+     "precision": 0.8424821002386634,
+     "ms": 83.71536602498963,
+     "cold_ms": 156.60571001353674,
+     "peak_mib": 716.68115234375,
+     "covisibility": 0.9998398423194885
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED long_side=640",
+     "pair": "kitti stereo 12",
+     "kps": [
+      1012,
+      940
+     ],
+     "matches": 668,
+     "precision": 0.9745508982035929,
+     "ms": 99.34138201060705,
+     "cold_ms": 169.32910299510695,
+     "peak_mib": 716.6796875,
+     "covisibility": 0.9995285272598267
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED long_side=640",
+     "pair": "tum 0-1",
+     "kps": [
+      857,
+      634
+     ],
+     "matches": 329,
+     "precision": 0.9179331306990881,
+     "ms": 340.4112209973391,
+     "cold_ms": 565.8677059982438,
+     "peak_mib": 812.40185546875,
+     "covisibility": 0.9997440576553345
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED long_side=640",
+     "pair": "tum 0-2",
+     "kps": [
+      857,
+      643
+     ],
+     "matches": 193,
+     "precision": 0.9067357512953368,
+     "ms": 309.6550019981805,
+     "cold_ms": 564.77170297876,
+     "peak_mib": 812.40234375,
+     "covisibility": 0.9996360540390015
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED long_side=640",
+     "pair": "tum 0-3",
+     "kps": [
+      857,
+      969
+     ],
+     "matches": 144,
+     "precision": 0.8819444444444444,
+     "ms": 450.0828190066386,
+     "cold_ms": 818.965449987445,
+     "peak_mib": 812.40478515625,
+     "covisibility": 0.9997383952140808
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED long_side=640",
+     "pair": "churchill 1-2",
+     "kps": [
+      1987,
+      1742
+     ],
+     "matches": 1056,
+     "precision": 0.9772727272727273,
+     "ms": 327.7573579980526,
+     "cold_ms": 560.667369980365,
+     "peak_mib": 810.54443359375,
+     "covisibility": 0.9996910095214844
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED long_side=640",
+     "pair": "churchill 1-3",
+     "kps": [
+      1987,
+      1884
+     ],
+     "matches": 988,
+     "precision": 0.9392712550607287,
+     "ms": 359.9906449962873,
+     "cold_ms": 597.5007610104512,
+     "peak_mib": 810.54541015625,
+     "covisibility": 0.9997638463973999
+    },
+    {
+     "preset": "FLEXGLUE_ALIKED long_side=640",
+     "pair": "churchill 1-4",
+     "kps": [
+      1987,
+      2000
+     ],
+     "matches": 1116,
+     "precision": 0.9632616487455197,
+     "ms": 402.8064710146282,
+     "cold_ms": 682.770312007051,
+     "peak_mib": 810.54638671875,
+     "covisibility": 0.9997942447662354
+    }
+   ],
+   "batch": {
+    "serial_ms": 870.0841559912078,
+    "batch_ms": 849.496699986048,
+    "pairs": [
+     [
+      665,
+      665,
+      665
+     ],
+     [
+      590,
+      590,
+      590
+     ],
+     [
+      419,
+      419,
+      419
+     ],
+     [
+      668,
+      668,
+      668
+     ],
+     [
+      665,
+      665,
+      665
+     ],
+     [
+      590,
+      590,
+      590
+     ]
+    ]
+   }
+  },
+  {
+   "name": "LIGHTGLUE (SuperPoint)",
+   "rows": [
+    {
+     "preset": "LIGHTGLUE (SuperPoint)",
+     "pair": "kitti 12-13",
+     "kps": [
+      806,
+      814
+     ],
+     "matches": 607,
+     "precision": 0.8830313014827018,
+     "ms": 9.209399984683841,
+     "cold_ms": 9.209399984683841,
+     "peak_mib": 146.67578125,
+     "covisibility": null
+    },
+    {
+     "preset": "LIGHTGLUE (SuperPoint)",
+     "pair": "kitti 12-14",
+     "kps": [
+      806,
+      840
+     ],
+     "matches": 542,
+     "precision": 0.8118081180811808,
+     "ms": 10.090564988786355,
+     "cold_ms": 10.090564988786355,
+     "peak_mib": 149.65234375,
+     "covisibility": null
+    },
+    {
+     "preset": "LIGHTGLUE (SuperPoint)",
+     "pair": "kitti 12-17",
+     "kps": [
+      806,
+      913
+     ],
+     "matches": 397,
+     "precision": 0.7506297229219143,
+     "ms": 15.340295998612419,
+     "cold_ms": 15.340295998612419,
+     "peak_mib": 156.484375,
+     "covisibility": null
+    },
+    {
+     "preset": "LIGHTGLUE (SuperPoint)",
+     "pair": "kitti stereo 12",
+     "kps": [
+      806,
+      789
+     ],
+     "matches": 618,
+     "precision": 0.8851132686084142,
+     "ms": 11.109917017165571,
+     "cold_ms": 11.109917017165571,
+     "peak_mib": 145.185546875,
+     "covisibility": null
+    },
+    {
+     "preset": "LIGHTGLUE (SuperPoint)",
+     "pair": "tum 0-1",
+     "kps": [
+      351,
+      329
+     ],
+     "matches": 192,
+     "precision": 0.7239583333333334,
+     "ms": 14.702825981657952,
+     "cold_ms": 14.702825981657952,
+     "peak_mib": 75.8505859375,
+     "covisibility": null
+    },
+    {
+     "preset": "LIGHTGLUE (SuperPoint)",
+     "pair": "tum 0-2",
+     "kps": [
+      351,
+      313
+     ],
+     "matches": 86,
+     "precision": 0.46511627906976744,
+     "ms": 13.72996999998577,
+     "cold_ms": 13.72996999998577,
+     "peak_mib": 74.7333984375,
+     "covisibility": null
+    },
+    {
+     "preset": "LIGHTGLUE (SuperPoint)",
+     "pair": "tum 0-3",
+     "kps": [
+      351,
+      315
+     ],
+     "matches": 51,
+     "precision": 0.3333333333333333,
+     "ms": 8.259456983068958,
+     "cold_ms": 8.259456983068958,
+     "peak_mib": 74.87060546875,
+     "covisibility": null
+    },
+    {
+     "preset": "LIGHTGLUE (SuperPoint)",
+     "pair": "churchill 1-2",
+     "kps": [
+      788,
+      812
+     ],
+     "matches": 565,
+     "precision": 0.8778761061946903,
+     "ms": 9.32802600436844,
+     "cold_ms": 9.32802600436844,
+     "peak_mib": 145.18408203125,
+     "covisibility": null
+    },
+    {
+     "preset": "LIGHTGLUE (SuperPoint)",
+     "pair": "churchill 1-3",
+     "kps": [
+      788,
+      802
+     ],
+     "matches": 497,
+     "precision": 0.7967806841046278,
+     "ms": 10.616054001729935,
+     "cold_ms": 10.616054001729935,
+     "peak_mib": 144.55908203125,
+     "covisibility": null
+    },
+    {
+     "preset": "LIGHTGLUE (SuperPoint)",
+     "pair": "churchill 1-4",
+     "kps": [
+      788,
+      754
+     ],
+     "matches": 460,
+     "precision": 0.8326086956521739,
+     "ms": 16.16585100418888,
+     "cold_ms": 16.16585100418888,
+     "peak_mib": 140.72998046875,
+     "covisibility": null
+    }
+   ],
+   "batch": null
+  },
+  {
+   "name": "FLEXGLUE_SUPERPOINT",
+   "rows": [
+    {
+     "preset": "FLEXGLUE_SUPERPOINT",
+     "pair": "kitti 12-13",
+     "kps": [
+      806,
+      814
+     ],
+     "matches": 523,
+     "precision": 0.892925430210325,
+     "ms": 56.06090399669483,
+     "cold_ms": 105.15741698327474,
+     "peak_mib": 704.90625,
+     "covisibility": 0.9994229674339294
+    },
+    {
+     "preset": "FLEXGLUE_SUPERPOINT",
+     "pair": "kitti 12-14",
+     "kps": [
+      806,
+      840
+     ],
+     "matches": 494,
+     "precision": 0.819838056680162,
+     "ms": 56.204902997706085,
+     "cold_ms": 109.14592299377546,
+     "peak_mib": 704.90673828125,
+     "covisibility": 0.9993892908096313
+    },
+    {
+     "preset": "FLEXGLUE_SUPERPOINT",
+     "pair": "kitti 12-17",
+     "kps": [
+      806,
+      913
+     ],
+     "matches": 381,
+     "precision": 0.7454068241469817,
+     "ms": 56.19531197589822,
+     "cold_ms": 105.52025699871592,
+     "peak_mib": 704.9072265625,
+     "covisibility": 0.999855637550354
+    },
+    {
+     "preset": "FLEXGLUE_SUPERPOINT",
+     "pair": "kitti stereo 12",
+     "kps": [
+      806,
+      789
+     ],
+     "matches": 535,
+     "precision": 0.8953271028037383,
+     "ms": 72.04250298673287,
+     "cold_ms": 107.95662397868,
+     "peak_mib": 704.90625,
+     "covisibility": 0.9990360140800476
+    },
+    {
+     "preset": "FLEXGLUE_SUPERPOINT",
+     "pair": "tum 0-1",
+     "kps": [
+      351,
+      329
+     ],
+     "matches": 148,
+     "precision": 0.7972972972972973,
+     "ms": 213.08854402741417,
+     "cold_ms": 390.4390259995125,
+     "peak_mib": 762.6630859375,
+     "covisibility": 0.9997174739837646
+    },
+    {
+     "preset": "FLEXGLUE_SUPERPOINT",
+     "pair": "tum 0-2",
+     "kps": [
+      351,
+      313
+     ],
+     "matches": 64,
+     "precision": 0.765625,
+     "ms": 192.28476300486363,
+     "cold_ms": 399.2336409864947,
+     "peak_mib": 762.66259765625,
+     "covisibility": 0.9996505975723267
+    },
+    {
+     "preset": "FLEXGLUE_SUPERPOINT",
+     "pair": "tum 0-3",
+     "kps": [
+      351,
+      315
+     ],
+     "matches": 35,
+     "precision": 0.7142857142857143,
+     "ms": 192.16060597682372,
+     "cold_ms": 399.66841498971917,
+     "peak_mib": 762.66259765625,
+     "covisibility": 0.9996911287307739
+    },
+    {
+     "preset": "FLEXGLUE_SUPERPOINT",
+     "pair": "churchill 1-2",
+     "kps": [
+      788,
+      812
+     ],
+     "matches": 541,
+     "precision": 0.9057301293900185,
+     "ms": 196.9632999971509,
+     "cold_ms": 387.64588398044,
+     "peak_mib": 770.169921875,
+     "covisibility": 0.9996435046195984
+    },
+    {
+     "preset": "FLEXGLUE_SUPERPOINT",
+     "pair": "churchill 1-3",
+     "kps": [
+      788,
+      802
+     ],
+     "matches": 495,
+     "precision": 0.8484848484848485,
+     "ms": 197.8235870192293,
+     "cold_ms": 385.68352299625985,
+     "peak_mib": 770.169921875,
+     "covisibility": 0.9997644424438477
+    },
+    {
+     "preset": "FLEXGLUE_SUPERPOINT",
+     "pair": "churchill 1-4",
+     "kps": [
+      788,
+      754
+     ],
+     "matches": 468,
+     "precision": 0.8803418803418803,
+     "ms": 198.80024099256843,
+     "cold_ms": 392.667537991656,
+     "peak_mib": 770.16943359375,
+     "covisibility": 0.9997787475585938
+    }
+   ],
+   "batch": {
+    "serial_ms": 455.9182310185861,
+    "batch_ms": 445.72407397208735,
+    "pairs": [
+     [
+      523,
+      523,
+      523
+     ],
+     [
+      494,
+      494,
+      494
+     ],
+     [
+      381,
+      381,
+      381
+     ],
+     [
+      535,
+      535,
+      535
+     ],
+     [
+      523,
+      523,
+      523
+     ],
+     [
+      494,
+      494,
+      494
+     ]
+    ]
+   }
+  },
+  {
+   "name": "FLEXGLUE_ORB2",
+   "rows": [
+    {
+     "preset": "FLEXGLUE_ORB2",
+     "pair": "kitti 12-13",
+     "kps": [
+      2000,
+      2000
+     ],
+     "matches": 631,
+     "precision": 0.8573692551505546,
+     "ms": 60.632558015640825,
+     "cold_ms": 109.2803489882499,
+     "peak_mib": 700.4609375,
+     "covisibility": 0.9994229674339294
+    },
+    {
+     "preset": "FLEXGLUE_ORB2",
+     "pair": "kitti 12-14",
+     "kps": [
+      2000,
+      2000
+     ],
+     "matches": 522,
+     "precision": 0.7816091954022989,
+     "ms": 78.94930397742428,
+     "cold_ms": 147.7541950007435,
+     "peak_mib": 700.4609375,
+     "covisibility": 0.9993892908096313
+    },
+    {
+     "preset": "FLEXGLUE_ORB2",
+     "pair": "kitti 12-17",
+     "kps": [
+      2000,
+      2000
+     ],
+     "matches": 371,
+     "precision": 0.6549865229110512,
+     "ms": 83.94892700016499,
+     "cold_ms": 171.07041101553477,
+     "peak_mib": 700.4609375,
+     "covisibility": 0.999855637550354
+    },
+    {
+     "preset": "FLEXGLUE_ORB2",
+     "pair": "kitti stereo 12",
+     "kps": [
+      2000,
+      2000
+     ],
+     "matches": 669,
+     "precision": 0.85949177877429,
+     "ms": 96.61785201751627,
+     "cold_ms": 133.47594300284982,
+     "peak_mib": 700.4609375,
+     "covisibility": 0.9990360140800476
+    },
+    {
+     "preset": "FLEXGLUE_ORB2",
+     "pair": "tum 0-1",
+     "kps": [
+      2000,
+      2000
+     ],
+     "matches": 585,
+     "precision": 0.8871794871794871,
+     "ms": 239.5343989774119,
+     "cold_ms": 469.7145990212448,
+     "peak_mib": 763.474609375,
+     "covisibility": 0.9997174739837646
+    },
+    {
+     "preset": "FLEXGLUE_ORB2",
+     "pair": "tum 0-2",
+     "kps": [
+      2000,
+      2000
+     ],
+     "matches": 388,
+     "precision": 0.8067010309278351,
+     "ms": 247.11931898491457,
+     "cold_ms": 476.2919200002216,
+     "peak_mib": 763.474609375,
+     "covisibility": 0.9996505975723267
+    },
+    {
+     "preset": "FLEXGLUE_ORB2",
+     "pair": "tum 0-3",
+     "kps": [
+      2000,
+      2000
+     ],
+     "matches": 236,
+     "precision": 0.7542372881355932,
+     "ms": 233.59109699958935,
+     "cold_ms": 453.8083520019427,
+     "peak_mib": 763.474609375,
+     "covisibility": 0.9996911287307739
+    },
+    {
+     "preset": "FLEXGLUE_ORB2",
+     "pair": "churchill 1-2",
+     "kps": [
+      2000,
+      2000
+     ],
+     "matches": 619,
+     "precision": 0.9063004846526656,
+     "ms": 231.94302699994296,
+     "cold_ms": 451.4441880164668,
+     "peak_mib": 763.474609375,
+     "covisibility": 0.9996435046195984
+    },
+    {
+     "preset": "FLEXGLUE_ORB2",
+     "pair": "churchill 1-3",
+     "kps": [
+      2000,
+      2000
+     ],
+     "matches": 543,
+     "precision": 0.861878453038674,
+     "ms": 235.38634498254396,
+     "cold_ms": 454.1160830121953,
+     "peak_mib": 763.474609375,
+     "covisibility": 0.9997644424438477
+    },
+    {
+     "preset": "FLEXGLUE_ORB2",
+     "pair": "churchill 1-4",
+     "kps": [
+      2000,
+      2000
+     ],
+     "matches": 543,
+     "precision": 0.8839779005524862,
+     "ms": 225.10728999623097,
+     "cold_ms": 446.77006200072356,
+     "peak_mib": 763.474609375,
+     "covisibility": 0.9997787475585938
+    }
+   ],
+   "batch": {
+    "serial_ms": 511.75572400097735,
+    "batch_ms": 502.86018202314153,
+    "pairs": [
+     [
+      628,
+      628,
+      623
+     ],
+     [
+      523,
+      525,
+      520
+     ],
+     [
+      370,
+      369,
+      368
+     ],
+     [
+      673,
+      672,
+      671
+     ],
+     [
+      631,
+      631,
+      626
+     ],
+     [
+      522,
+      524,
+      519
+     ]
+    ]
+   }
+  }
+ ]
+}

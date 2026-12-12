@@ -6,7 +6,7 @@ Author: **[Luigi Freda](https://www.luigifreda.com)**
 
  
 **pySLAM** is a hybrid **python/C++** implementation of a *Visual SLAM* pipeline (Simultaneous Localization And Mapping) that supports **monocular**, **stereo** and **RGBD** cameras. It provides the following features in a **single python environment**:
-- A wide range of classical and modern **[local features](#supported-local-features)** and **[matchers](#supported-matchers)** with a convenient interface for their integration, including learned features and dense matchers such as *DeDoDe v2*, *RDD*, *RoMa* and *tiny-RoMa*. All visual models are described by a common [model catalog](./docs/visual_features.md), with a one-command installer (`./scripts/install_visual_model.sh`).
+- A wide range of classical and modern **[local features](#supported-local-features)** and **[matchers](#supported-matchers)** with a convenient interface for their integration, including learned features and matchers such as *DeDoDe v2*, *RDD*, *FlexGlue*, *RoMa* and *tiny-RoMa*. All visual models are described by a common [model catalog](./docs/visual_features.md), with a one-command installer (`./scripts/install_visual_model.sh`).
 - Multiple loop closing methods, including **[descriptor aggregators](#supported-global-descriptors-and-local-descriptor-aggregation-methods)** such as visual Bag of Words (*BoW*, *iBow*), Vector of Locally Aggregated Descriptors (*VLAD*) and modern **[global descriptors](#supported-global-descriptors-and-local-descriptor-aggregation-methods)** (image-wise descriptors such as *SAD*, *NetVLAD*, *HDC-Delf*, *CosPlace*, *EigenPlaces*, *Megaloc*, *SALAD*, *BoQ*).
 - A **[volumetric reconstruction pipeline](#volumetric-reconstruction)** that processes depth and color images using volumetric integration to produce dense reconstructions. It supports different voxel grid models (with semantic support) and **TSDF** with voxel hashing, and incremental **Gaussian Splatting**. 
 - Integration of **[depth prediction models](#depth-prediction)** within the SLAM pipeline. These include *DepthPro*, *DepthAnythingV2*, *DepthAnythingV3*, *RAFT-Stereo*, *CREStereo*, etc.  
@@ -239,7 +239,7 @@ Grab a coffee. It will take a while.
 
 The install scripts create a **single Python environment** `pyslam` that hosts all the [supported components and models](#supported-components-and-models). If `conda` is available, it automatically uses it; otherwise, it installs and uses `venv`. An internet connection is required.
 
-The models integrated through pinned sources (*DeDoDe v2*, *RDD*, *RoMa*, *tiny-RoMa*, *SALAD*, *BoQ*, *MegaLoc* and the *LoFTR* weights) can be prefetched with `./scripts/install_visual_model.sh`, which also verifies their checksums. They are also downloaded on first use. See [installing models](./docs/visual_features.md#installing-models).
+The models integrated through pinned sources (*DeDoDe v2*, *RDD*, *FlexGlue*, *RoMa*, *tiny-RoMa*, *SALAD*, *BoQ*, *MegaLoc* and the *LoFTR* weights) can be prefetched with `./scripts/install_visual_model.sh`, which also verifies their checksums. They are also downloaded on first use. See [installing models](./docs/visual_features.md#installing-models).
 
 Refer to these links for further details about the specific install procedures that are supported.
 - **Ubuntu**  [=>](#ubuntu)
@@ -931,6 +931,7 @@ The function `feature_tracker_factory()` can be found in the file `pyslam/local_
 * *[FLANN](https://www.semanticscholar.org/paper/Fast-Approximate-Nearest-Neighbors-with-Automatic-Muja-Lowe/35d81066cb1369acf4b6c5117fcbb862be2af350)* 
 * *[XFeat](https://arxiv.org/abs/2404.19174)*      
 * *[LightGlue](https://arxiv.org/abs/2306.13643)*
+* *[FlexGlue](https://github.com/cvg/FlexGlue)*: matches the keypoints of any detector (e.g. ALIKED, SuperPoint, ORB2) through dense DINOv3 features, without reading their descriptors (see [here](./docs/visual_features.md#keypoint-matcher-flexglue))
 * *[LoFTR](https://arxiv.org/abs/2104.00680)*
 * *[MASt3R](https://arxiv.org/abs/2406.09756)*
 * *[RoMa](https://github.com/Parskatt/RoMa)* and *tiny-RoMa* (dense, detector-free)
@@ -1283,6 +1284,7 @@ Moreover, you may want to have a look at the OpenCV [guide](https://docs.opencv.
 * [DeDoDe](https://github.com/Parskatt/DeDoDe)
 * [RDD](https://github.com/xtcpete/rdd)
 * [RoMa](https://github.com/Parskatt/RoMa)
+* [FlexGlue](https://github.com/cvg/FlexGlue)
 * [SALAD](https://github.com/serizba/salad)
 * [Bag-of-Queries (BoQ)](https://github.com/amaralibey/Bag-of-Queries)
 * [VGGT](https://github.com/facebookresearch/vggt.git) and [Robust VGGT](https://github.com/cvlab-kaist/RobustVGGT.git)

@@ -75,6 +75,25 @@
       }
     ]
   },
+  "FLEXGLUE_V0_1": {
+    "checksum_provenance": "Observed SHA256 of the upstream release artifact, 2026-12-12",
+    "model": "pair_matcher:FLEXGLUE",
+    "reference": "https://github.com/cvg/FlexGlue/releases/download/v0.1/flexglue.pth",
+    "sources": [
+      {
+        "filename": "flexglue.pth",
+        "kind": "torch_hub",
+        "sha256": "d7371f743b8cdc4adf723c2aa05b181587fe4bc177fced139697975dff790068",
+        "url": "https://github.com/cvg/FlexGlue/releases/download/v0.1/flexglue.pth"
+      },
+      {
+        "filename": "flexglue.pth",
+        "kind": "url",
+        "sha256": "d7371f743b8cdc4adf723c2aa05b181587fe4bc177fced139697975dff790068",
+        "url": "https://github.com/cvg/FlexGlue/releases/download/v0.1/flexglue.pth"
+      }
+    ]
+  },
   "LIGHTGLUE_ALIKED": {
     "checksum_provenance": "Observed SHA256 of explicitly prefetched upstream artifact, 2026-11-22",
     "model": "pair_matcher:LIGHTGLUE",

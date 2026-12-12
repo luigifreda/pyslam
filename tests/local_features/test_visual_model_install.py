@@ -37,7 +37,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class InstallPlanTest(unittest.TestCase):
     def test_every_installer_maps_to_a_registered_spec(self):
-        self.assertEqual(set(inst.INSTALLERS), {"DEDODE", "RDD", "ROMA", "TINY_ROMA", "SALAD", "BOQ", "MEGALOC", "LOFTR"})
+        self.assertEqual(set(inst.INSTALLERS), {"DEDODE", "RDD", "ROMA", "TINY_ROMA", "FLEXGLUE", "SALAD", "BOQ", "MEGALOC", "LOFTR"})
         for name, spec in inst.INSTALLERS.items():
             with self.subTest(name=name):
                 self.assertIs(spec, get_spec(spec.name, spec.kind))
@@ -54,7 +54,7 @@ class InstallPlanTest(unittest.TestCase):
         self.assertEqual(inst.legacy_report(get_spec("COSPLACE", "global_descriptor"))["status"], "legacy installer")
 
     def test_new_integrations_have_registered_checksums(self):
-        for name in ("DEDODE", "RDD", "ROMA", "TINY_ROMA", "SALAD", "BOQ"):
+        for name in ("DEDODE", "RDD", "ROMA", "TINY_ROMA", "FLEXGLUE", "SALAD", "BOQ"):
             with self.subTest(name=name):
                 self.assertTrue(inst.artifacts_for(inst.INSTALLERS[name]))
 
