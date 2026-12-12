@@ -192,11 +192,14 @@ class SceneFromViewsEvaluationManager:
                 "--job",
                 job_path,
             ]
+            env = dict(os.environ)
+            env.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")  # less fragmentation
             with open(log_path, "w") as log:
                 try:
                     process = subprocess.run(
                         command,
                         cwd=kRootFolder,
+                        env=env,
                         stdout=log,
                         stderr=subprocess.STDOUT,
                         timeout=self.job_timeout_s,

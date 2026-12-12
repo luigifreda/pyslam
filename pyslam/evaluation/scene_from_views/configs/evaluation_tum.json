@@ -25,13 +25,13 @@
             "label": "fr3_long_office_household",
             "name": "rgbd_dataset_freiburg3_long_office_household",
             "settings": "settings/TUM3.yaml",
-            "frame_sets": [ { "start_frame_id": 30, "num_frames": [5, 10, 20], "stride": 100 } ],
+            "frame_sets": [ { "start_frame_id": 30, "num_frames": [8, 12, 20], "stride": 100 } ],
         },
         {
             "label": "fr1_desk",
             "name": "rgbd_dataset_freiburg1_desk",
             "settings": "settings/TUM1.yaml",
-            "frame_sets": [ { "start_frame_id": 30, "num_frames": [5, 10, 20], "stride": 25 } ],
+            "frame_sets": [ { "start_frame_id": 30, "num_frames": [8, 12, 20], "stride": 25 } ],
         },
     ],
 
@@ -49,8 +49,9 @@
         { "name": "DEPTH_ANYTHING_V3" },
         { "name": "FAST3R" },
         { "name": "SOLV3R" },
-        // the streaming session answers nothing before its anchors are complete: preset S4 has 4 anchors (L8, the default, 8)
-        { "name": "SOLV3R", "label": "SOLV3R_streaming", "mode": "streaming", "views_per_update": 1, "session_kwargs": { "config": "S4" } },
+        // the streaming session answers no view before its anchors are complete: 8 with the default preset (L8),
+        // hence at least 8 views per frame set (with exactly 8, the anchors are all the views)
+        { "name": "SOLV3R", "label": "SOLV3R_streaming", "mode": "streaming", "views_per_update": 1 },
     ],
 
     "metrics": {
