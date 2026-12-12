@@ -298,7 +298,7 @@ class SlamEvaluationManager:
         Printer.bold(f"log_output_path: {log_output_path}")
         Printer.yellow(f"To see the progress run: $ tail -f {main_log_output_file}")
 
-        source_command = "source " + kRootFolder + "pyenv-activate.sh; "
+        source_command = "source " + os.path.join(kRootFolder, "pyenv-activate.sh") + "; "
         main_slam_path = os.path.join(kRootFolder, "main_slam.py")
         command = (
             source_command
