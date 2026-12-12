@@ -1,6 +1,6 @@
 <p align="center"><img src="./images/pyslam-logo.png" height="160"></p>
 
-# pySLAM v2.14.0
+# pySLAM v2.14.1
 
 Author: **[Luigi Freda](https://www.luigifreda.com)**
 
@@ -53,7 +53,7 @@ See the demo **video** for release v2.10.0
 
 <!-- TOC -->
 
-- [pySLAM v2.14.0](#pyslam-v2140)
+- [pySLAM v2.14.1](#pyslam-v2141)
   - [Table of contents](#table-of-contents)
   - [Overview](#overview)
     - [Main Scripts](#main-scripts)
@@ -83,6 +83,7 @@ See the demo **video** for release v2.10.0
       - [Reload and check your dense reconstruction](#reload-and-check-your-dense-reconstruction)
       - [Controlling the spatial distribution of keyframe FOV centers](#controlling-the-spatial-distribution-of-keyframe-fov-centers)
     - [Depth prediction](#depth-prediction)
+      - [Depth Pro 2](#depth-pro-2)
     - [Semantic mapping and Image Segmentation](#semantic-mapping-and-image-segmentation)
       - [Image Segmentation](#image-segmentation)
       - [Sparse Semantic Mapping](#sparse-semantic-mapping)
@@ -99,6 +100,7 @@ See the demo **video** for release v2.10.0
       - [Run a SLAM evaluation](#run-a-slam-evaluation)
       - [pySLAM performances and comparative evaluations](#pyslam-performances-and-comparative-evaluations)
     - [Feed-forward inference of 3D scenes from multiple image views](#feed-forward-inference-of-3d-scenes-from-multiple-image-views)
+      - [Evaluating scene-from-views models](#evaluating-scene-from-views-models)
   - [Supported components and models](#supported-components-and-models)
     - [Supported local features](#supported-local-features)
     - [Supported matchers](#supported-matchers)
@@ -190,12 +192,12 @@ See the demo **video** for release v2.10.0
 
 * `main_map_dense_reconstruction.py` reloads a saved map and uses a configured volumetric integrator to obtain a dense reconstruction (see [here](#volumetric-reconstruction)). 
 
-* `main_evaluation_slam.py` enables automated SLAM evaluation by executing `main_slam.py` across a collection of datasets and configuration presets (see [here](#evaluating-slam)).
-
 * `main_semantic_image_segmentation.py` infers and visualize extracted semantic information on each frame of the selected dataset.
 
 * `main_scene_from_views.py` infers 3D scenes from multiple images using models like DUSt3R, Mast3r, MV-DUSt3R, VGGT, Robust VGGT, DepthFromAnythingV3, Fast3R, and SOLV3R (see [here](#feed-forward-inference-of-3d-scenes-from-multiple-image-views)).  
 
+* `main_evaluation_slam.py` enables automated SLAM evaluation by executing `main_slam.py` across a collection of datasets and configuration presets (see [here](#evaluating-slam)).
+  
 * `main_evaluation_scene_from_views.py` evaluates the scene-from-views models on datasets with ground truth: camera poses and 3D reconstruction accuracy (see [here](#evaluating-scene-from-views-models)).
 
 Other usage scripts are in the `examples` folder. Automated checks are in `tests`; see [tests/README.md](./tests/README.md).
@@ -352,7 +354,20 @@ Similarly, you can test the **full SLAM** by running `main_slam.py`:
 
 This will process the same default [KITTI](http://www.cvlibs.net/datasets/kitti/eval_odometry.php) video (available in the folder `data/videos`) by using its corresponding camera calibration file (available in the folder `settings`). You can stop it by clicking on one of the open windows and pressing the key 'Q' or closing the 3D Pangolin GUI. 
 
+`main_slam.py` is the **indirect** (feature-based) pipeline. It detects keypoints, computes descriptors, finds correspondences by descriptor matching, and optimizes poses and map points on reprojection error. It supports monocular, stereo and RGBD input, and its core runs in Python or C++. For descriptor-free tracking, see [Direct and semi-direct SLAM](#direct-and-semi-direct-slam).
+
 ### Direct and semi-direct SLAM
+
+`main_slam_direct.py` differs from `main_slam.py` in how correspondences are found and, depending on the mode, in the error that the pose minimizes:
+
+| Pipeline / mode           | Correspondences             | Pose estimation                                        | Input              |
+| ------------------------- | --------------------------- | ------------------------------------------------------ | ------------------ |
+| `main_slam.py` (indirect) | Descriptor matching         | Reprojection error                                     | Mono, stereo, RGBD |
+| `klt`                     | Lucas-Kanade tracks         | Reprojection error                                     | Stereo, RGBD       |
+| `hybrid`                  | Lucas-Kanade tracks         | Reprojection error, then sparse photometric refinement | Stereo, RGBD       |
+| `semi_direct` (SVO-style) | Photometric patch alignment | Photometric alignment, then reprojection error         | Mono, stereo, RGBD |
+
+"Direct" in the pipeline name means that tracking uses image intensities instead of descriptors. Under the usual taxonomy, which looks at the minimized error, `klt` is still indirect (a descriptor-free KLT front end, as in VINS-Mono). `hybrid` adds a direct refinement step, and `semi_direct` is semi-direct in the SVO sense. In every mode, local BA is geometric (there is no photometric BA). Descriptors are extracted only on separate keyframes for loop closing and relocalization. See the [guide](./docs/direct_slam.md#direct-slam-klt-hybrid-and-semi-direct-tracking) for details.
 
 Select a stereo or RGBD dataset (or a monocular one with `semi_direct` mode) and matching camera settings in `config.yaml`, build `cpp_core` with `./build_cpp_core.sh`, then run. All three modes run on an undistorted pinhole or a raw-pixel model such as native TUM-VI:
 
@@ -362,7 +377,7 @@ python main_slam_direct.py -c config.yaml
 python main_slam_direct.py -c config.yaml --headless --max-frames 100
 ```
 
-`DIRECT_SLAM.mode` selects `klt` (Lucas-Kanade tracks + reprojection-error pose), `hybrid` (`klt` plus sparse photometric refinement and fallback), or `semi_direct` (planar-patch alignment, per-feature alignment, and inverse-depth seeds estimated with the SVO depth filter). `--mode` overrides it for a run. `direct` remains an alias of `hybrid`. "Direct" in the pipeline name means that tracking correspondences come from intensity-based alignment rather than descriptors; the `klt` pose itself is geometric, and `semi_direct` is the SVO-style mode (see the [guide](./docs/direct_slam.md#direct-slam-klt-hybrid-and-semi-direct-tracking)). `klt` and `hybrid` need stereo or RGBD. Monocular input is accepted only for `semi_direct`. Camera settings can select that with `DIRECT_SLAM.monocular.mode` without changing the stereo mode, and `--mode` overrides both. Monocular loop closing applies a Sim(3) correction. Local BA is enabled by default and `--no-local-ba` disables automatic solves. Loop closing follows `Parameters.kUseLoopClosing` (enabled by default) and `--no-loop-closing` skips it. Details and configuration comments are in the [direct-SLAM guide](./docs/direct_slam.md) and [C++ component README](./cpp/core/slam_direct/README.md).
+`DIRECT_SLAM.mode` selects `klt` (Lucas-Kanade tracks + reprojection-error pose), `hybrid` (`klt` plus sparse photometric refinement and fallback), or `semi_direct` (planar-patch alignment, per-feature alignment, and inverse-depth seeds estimated with the SVO depth filter). `--mode` overrides it for a run. `direct` remains an alias of `hybrid`. Camera settings can select that with `DIRECT_SLAM.monocular.mode` without changing the stereo mode, and `--mode` overrides both. Monocular loop closing applies a Sim(3) correction. Local BA is enabled by default and `--no-local-ba` disables automatic solves. Loop closing follows `Parameters.kUseLoopClosing` (enabled by default) and `--no-loop-closing` skips it. Details and configuration comments are in the [direct-SLAM guide](./docs/direct_slam.md) and [C++ component README](./cpp/core/slam_direct/README.md).
 
 --- 
 
