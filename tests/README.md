@@ -30,6 +30,7 @@ There are two pytest passes because `pyslam.slam` binds its classes to one core 
 | `cv/` | Pose estimators and depth from point clouds. |
 | `viz/` | Viewer startup/shutdown, pending queue data on close, and direct-SLAM map/trajectory snapshots. |
 | `scene_from_views/` | Multi-view reconstruction wrappers and scene optimizers (camera-frame depth, view ordering, sparse-optimizer pose initialization, densification subsample, canonical views, temp-dir cleanup) and sessions for views added over time (generic `BufferedSession` and the SOLV3R wrapper: Sim(3) gauge alignment, streaming window, anchors), using synthetic scenes and fake models (no weights needed). One `gpu`/`slow` test runs the released SOLV3R weights (downloaded on first use) and checks the streaming session against SOLV3R's own `run_stream()`. |
+| `evaluation/` | Scene-from-views evaluation: pairwise pose errors and AUC, point-cloud accuracy/completeness/F-score and ICP, frame sets, and `evaluate_scene_from_views()` end to end (one-shot, dropped views, incremental and streaming sessions) with a fake model in a random Sim(3) gauge. CPU/no-weights tests. |
 | `loopclosing/` | Loop detector database, VPR extractors, loop group consistency. |
 | `semantics/` | Semantic fusion methods. |
 | `dataset/`, `dust3r/` | Dataset readers, image prefetching, DUSt3R processing. |

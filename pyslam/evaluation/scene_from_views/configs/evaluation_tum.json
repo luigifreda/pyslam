@@ -1,0 +1,67 @@
+// Evaluation of the scene_from_views methods on TUM RGB-D (hjson: comments and trailing commas are allowed).
+// Run it with:
+//   $ ./main_evaluation_scene_from_views.py -c pyslam/evaluation/scene_from_views/configs/evaluation_tum.json
+{
+    "output_path": "tum",              // Relative to results/eval_scene_from_views_<date>/
+    "job_timeout_s": 3600,             // A job (one method on one frame set) is stopped after this time
+    "skip_existing": true,             // When re-running in an existing output folder (-o), skip the jobs already done
+
+    // Common dataset settings, with the format of the dataset blocks of config.yaml.
+    // sensor_type must be rgbd to get the ground-truth depth (and the 3D metrics).
+    "dataset_settings": {
+        "type": "tum",
+        "sensor_type": "rgbd",
+        "base_path": "/home/luigi/Work/datasets/rgbd_datasets/tum",
+        "associations": "associations.txt",
+        "groundtruth_file": "auto",
+    },
+
+    // Each dataset entry is merged into dataset_settings; "label" names it in the report.
+    // frame_sets: the frames are start_frame_id + k * stride, k = 0 .. num_frames - 1;
+    // num_frames and start_frame_id can be lists (one frame set per value). The ground truth of TUM starts
+    // a little after the first image: frames without a ground-truth pose are dropped, hence start_frame_id 30.
+    "datasets": [
+        {
+            "label": "fr3_long_office_household",
+            "name": "rgbd_dataset_freiburg3_long_office_household",
+            "settings": "settings/TUM3.yaml",
+            "frame_sets": [ { "start_frame_id": 30, "num_frames": [5, 10, 20], "stride": 100 } ],
+        },
+        {
+            "label": "fr1_desk",
+            "name": "rgbd_dataset_freiburg1_desk",
+            "settings": "settings/TUM1.yaml",
+            "frame_sets": [ { "start_frame_id": 30, "num_frames": [5, 10, 20], "stride": 25 } ],
+        },
+    ],
+
+    // name: a SceneFromViewsType; label: the name in the report (default: name).
+    // mode: "one_shot" (reconstruct() on all the views, default), "incremental" or "streaming" (a session:
+    // views are added views_per_update at a time, and the poses at arrival are scored too, as online_*).
+    // factory_kwargs go to scene_from_views_factory(), reconstruct_kwargs to reconstruct(),
+    // session_kwargs to create_session().
+    "methods": [
+        { "name": "DUST3R" },
+        { "name": "MAST3R" },
+        { "name": "MVDUST3R" },
+        { "name": "VGGT" },
+        { "name": "VGGT_ROBUST" },
+        { "name": "DEPTH_ANYTHING_V3" },
+        { "name": "FAST3R" },
+        { "name": "SOLV3R" },
+        // the streaming session answers nothing before its anchors are complete: preset S4 has 4 anchors (L8, the default, 8)
+        { "name": "SOLV3R", "label": "SOLV3R_streaming", "mode": "streaming", "views_per_update": 1, "session_kwargs": { "config": "S4" } },
+    ],
+
+    "metrics": {
+        "gt_max_depth": 4.0,             // [m] ground-truth depth beyond this is not used
+        "gt_min_depth": 0.1,             // [m]
+        "voxel_size": 0.01,              // [m] both clouds are downsampled to this voxel size
+        "fscore_thresholds": [0.02, 0.05], // [m]
+        "crop_margin": 0.1,              // [m] estimated points outside the ground-truth box + margin are dropped (null: keep)
+        "icp_max_distance": 0.05,        // [m] ICP refinement after the trajectory alignment (null: skip)
+        "max_align_dt": 0.1,             // [s] max time gap between a frame and the ground-truth samples
+        "save_plots": true,              // evo trajectory plots
+        "save_point_clouds": false,      // aligned estimated and ground-truth clouds (.ply)
+    },
+}

@@ -196,6 +196,8 @@ See the demo **video** for release v2.10.0
 
 * `main_scene_from_views.py` infers 3D scenes from multiple images using models like DUSt3R, Mast3r, MV-DUSt3R, VGGT, Robust VGGT, DepthFromAnythingV3, Fast3R, and SOLV3R (see [here](#feed-forward-inference-of-3d-scenes-from-multiple-image-views)).  
 
+* `main_evaluation_scene_from_views.py` evaluates the scene-from-views models on datasets with ground truth: camera poses and 3D reconstruction accuracy (see [here](#evaluating-scene-from-views-models)).
+
 Other usage scripts are in the `examples` folder. Automated checks are in `tests`; see [tests/README.md](./tests/README.md).
 
 ### System overview      
@@ -816,6 +818,18 @@ Note that `DUSt3R` and `MASt3R` are pairwise models: they take two images at a t
 All models return a standardized `SceneFromViewsResult` with consistent field names; optional outputs (meshes, intrinsics, depth maps, confidences) may be `None` depending on the model. The factory pattern allows easy switching between models while maintaining the same interface.
 
 Further details [here](pyslam/scene_from_views/README.md).
+
+#### Evaluating scene-from-views models
+
+The `main_evaluation_scene_from_views.py` script runs a set of scene-from-views models on frame sets of datasets with ground truth and compares their results. Each model runs in its own process on each frame set, and an out-of-memory error or a crash fails only that run. The main input is an evaluation configuration file (e.g., `pyslam/evaluation/scene_from_views/configs/evaluation_tum.json`) that lists the datasets (in the format of the dataset blocks of `config.yaml`), the frame sets (start frame, number of frames, stride), the models (one-shot `reconstruct()`, or an `incremental`/`streaming` session) and the metric parameters.
+```bash
+./main_evaluation_scene_from_views.py -c pyslam/evaluation/scene_from_views/configs/evaluation_tum.json
+./main_evaluation_scene_from_views.py --methods VGGT SOLV3R    # only some models
+./main_evaluation_scene_from_views.py --dry-run                # list the runs
+```
+- Camera poses: ATE RMSE after Sim(3) alignment (with evo, as in the SLAM evaluation), pairwise relative rotation and translation-direction errors, RRA/RTA and AUC@30. For sessions, the pose each view got on arrival is also scored (`online_*`).
+- 3D reconstruction: the estimated point cloud is moved into the ground-truth frame with the trajectory alignment and compared with the point cloud of the ground-truth depth maps (accuracy, completeness, Chamfer distance, F-score at 2 and 5 cm), also after an ICP refinement (`icp_*`).
+- Reports: `report.csv`, `report.md` and `report.html`, and plots of the metrics against the number of views, in `results/eval_scene_from_views_<date>/`. An interrupted evaluation can be resumed with `-o <output folder>`; the finished runs are skipped.
 
 ---
 

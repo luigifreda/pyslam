@@ -185,3 +185,83 @@ def eval_ate(
             json.dump(trj_data, f, indent=4)
 
     return ape_stats, T_gt_est
+
+
+def relative_pose_errors(poses_est, poses_gt, ambiguity=True):
+    """
+    Rotation and translation-direction errors, in degrees, of the relative pose of every pair of
+    views (i < j).
+
+    poses_est, poses_gt: (N, 4, 4) camera-to-world poses of the same N views. Each list can be in
+    its own frame and scale: the relative rotations and the directions of the relative
+    translations do not depend on either.
+    ambiguity: fold the translation-direction error into [0, 90] degrees, as the VGGT and
+    DUSt3R evaluations do, so that a baseline estimated with the opposite sign is not counted
+    as a 180-degree error.
+
+    Returns (rotation_errors, translation_direction_errors), each of shape (N * (N - 1) / 2,).
+    A pair whose ground-truth or estimated baseline is zero gets a NaN translation error.
+    """
+    poses_est = np.asarray(poses_est, dtype=np.float64)
+    poses_gt = np.asarray(poses_gt, dtype=np.float64)
+    assert poses_est.shape == poses_gt.shape, "poses_est and poses_gt must have the same shape"
+    i, j = np.triu_indices(len(poses_est), k=1)
+    # pose of view j in the frame of view i
+    rel_est = np.linalg.inv(poses_est[i]) @ poses_est[j]
+    rel_gt = np.linalg.inv(poses_gt[i]) @ poses_gt[j]
+
+    R_err = np.transpose(rel_gt[:, :3, :3], (0, 2, 1)) @ rel_est[:, :3, :3]
+    cos_angle = np.clip((np.trace(R_err, axis1=1, axis2=2) - 1.0) / 2.0, -1.0, 1.0)
+    rotation_errors = np.degrees(np.arccos(cos_angle))
+
+    t_est = rel_est[:, :3, 3]
+    t_gt = rel_gt[:, :3, 3]
+    norms = np.linalg.norm(t_est, axis=1) * np.linalg.norm(t_gt, axis=1)
+    cross = np.linalg.norm(np.cross(t_est, t_gt), axis=1)
+    dot = np.sum(t_est * t_gt, axis=1)
+    translation_errors = np.degrees(np.arctan2(cross, dot))  # in [0, 180], stable near 0 and 180
+    translation_errors[norms < 1e-12] = np.nan
+    if ambiguity:
+        translation_errors = np.minimum(translation_errors, 180.0 - translation_errors)
+    return rotation_errors, translation_errors
+
+
+def pose_auc(rotation_errors, translation_errors, max_threshold=30):
+    """
+    Area under the accuracy curve of max(rotation error, translation-direction error), for
+    thresholds from 1 to max_threshold degrees, in [0, 1]. This is the AUC@30 of the VGGT
+    evaluation (the mAA@30 of DUSt3R). A NaN error counts as a failure.
+    """
+    errors = np.maximum(np.asarray(rotation_errors), np.asarray(translation_errors))
+    if len(errors) == 0:
+        return float("nan")
+    errors = np.nan_to_num(errors, nan=np.inf)
+    histogram, _ = np.histogram(errors, bins=np.arange(max_threshold + 1))
+    return float(np.mean(np.cumsum(histogram) / len(errors)))
+
+
+def evaluate_relative_poses(
+    poses_est, poses_gt, accuracy_thresholds=(5, 15, 30), auc_thresholds=(5, 15, 30), ambiguity=True
+):
+    """
+    Pairwise relative-pose metrics of camera-to-world poses (see relative_pose_errors()).
+
+    Returns a dict with the number of pairs, the mean and median errors in degrees, the relative
+    rotation and translation accuracies at each threshold (RRA@k, RTA@k: fraction of pairs with an
+    error below k degrees) and the pose AUC at each threshold (AUC@k).
+    """
+    rotation_errors, translation_errors = relative_pose_errors(poses_est, poses_gt, ambiguity)
+    stats = {"num_pairs": int(len(rotation_errors))}
+    if len(rotation_errors) == 0:
+        return stats
+    t_err = np.nan_to_num(translation_errors, nan=np.inf)  # an undefined direction fails
+    stats["rot_err_mean"] = float(np.mean(rotation_errors))
+    stats["rot_err_median"] = float(np.median(rotation_errors))
+    stats["tdir_err_mean"] = float(np.nanmean(translation_errors))
+    stats["tdir_err_median"] = float(np.nanmedian(translation_errors))
+    for k in accuracy_thresholds:
+        stats[f"RRA@{k}"] = float(np.mean(rotation_errors < k))
+        stats[f"RTA@{k}"] = float(np.mean(t_err < k))
+    for k in auc_thresholds:
+        stats[f"AUC@{k}"] = pose_auc(rotation_errors, translation_errors, max_threshold=k)
+    return stats
