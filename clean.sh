@@ -162,6 +162,10 @@ if [ -d "thirdparty/solv3r" ]; then
     rm -rf thirdparty/solv3r
 fi
 
+if [ -d "thirdparty/loopmap" ]; then
+    rm -rf thirdparty/loopmap
+fi
+
 if [ -d "thirdparty/detectron2" ]; then
     rm -rf thirdparty/detectron2
 fi

@@ -19,6 +19,7 @@
 #pragma once
 
 #include "bounding_boxes.h"
+#include <algorithm>
 #include <Eigen/Core>
 #include <Eigen/Dense>
 #include <Eigen/Geometry>

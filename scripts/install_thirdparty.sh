@@ -412,6 +412,32 @@ else
     print_yellow "SOLV3R requires CUDA. Skipping..."
 fi
 
+cd $ROOT_DIR
+
+print_blue "=================================================================="
+print_blue "Configuring and building thirdparty/loopmap ..."
+
+if [ "$CUDA_VERSION" != "0" ]; then
+    # we need CUDA (bfloat16 inference)
+
+    cd thirdparty
+    if [ ! -d loopmap ]; then
+        git clone https://github.com/facebookresearch/loopmap.git loopmap
+        cd loopmap
+        git checkout c9000a8307def5920f118fdb3dc70438f164d3f6 # tested version
+        cd ..
+    fi
+    # Imported from thirdparty/loopmap (config_libs.yaml), so it is not pip-installed: its runtime
+    # dependencies (torch, einops, safetensors, huggingface_hub, scipy, pillow, opencv) are already
+    # in the pyslam environment, and pip would add opencv-python-headless next to the built OpenCV.
+    # The weights (Hugging Face facebook/loopmap, FAIR Noncommercial Research License) are gated:
+    # accept the license on the model page and run `hf auth login`; they are downloaded on first use.
+else
+    print_yellow "LOOPMAP requires CUDA. Skipping..."
+fi
+
+cd $ROOT_DIR
+
 print_blue "=================================================================="
 
 echo "...done with thirdparty"

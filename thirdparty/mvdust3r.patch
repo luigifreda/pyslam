@@ -15,6 +15,19 @@ index 435def1..b60ad04 100644
  
  
  class CroCoNet(nn.Module):
+diff --git a/croco/models/curope/curope2d.py b/croco/models/curope/curope2d.py
+index f3f6828..4e968f8 100644
+--- a/croco/models/curope/curope2d.py
++++ b/croco/models/curope/curope2d.py
+@@ -6,7 +6,7 @@ import torch
+ try:
+     import curope as _kernels # run `python setup.py install`
+ except ModuleNotFoundError:
+-    from on_device_ai.experimental.third_party.dust3r.croco.models.curope import curope as _kernels # run `python setup.py build_ext --inplace`
++    from . import curope as _kernels # run `python setup.py build_ext --inplace`
+ 
+ 
+ class cuRoPE2D_func (torch.autograd.Function):
 diff --git a/croco/models/curope/setup.py b/croco/models/curope/setup.py
 index 230632e..f690aa9 100644
 --- a/croco/models/curope/setup.py

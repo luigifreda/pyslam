@@ -33,6 +33,9 @@ Usage examples:
     # Using SOLV3R (multi-view solver, no intrinsics needed)
     python main_scene_from_views.py --image_dir ../data/SOH --method SOLV3R
 
+    # Using LOOPMAP (looped feedforward SfM, gated weights: see pyslam/scene_from_views/README.md)
+    python main_scene_from_views.py --image_dir ../data/SOH --method LOOPMAP
+
     # Process only first 5 images
     python main_scene_from_views.py --image_dir ../data/SOH --max_images 5 --method MVDUST3R
 
@@ -251,6 +254,7 @@ def main():
             "DEPTH_ANYTHING_V3",
             "FAST3R",
             "SOLV3R",
+            "LOOPMAP",
         ],
         help="Reconstruction method to use",
     )

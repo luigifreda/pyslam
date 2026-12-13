@@ -197,6 +197,7 @@ void VoxelGridT<VoxelDataT>::integrate_raw_semantic_impl(const Tp *pts_ptr, size
         InstanceType object_id;
         ClassType class_id;
         DepthType depth;
+        size_t point_idx; // input index: points of a voxel are processed in input order
     };
 
     using LocalGroupsMap = std::unordered_map<VoxelKey, std::vector<PointInfo>, VoxelKeyHash>;
@@ -221,6 +222,7 @@ void VoxelGridT<VoxelDataT>::integrate_raw_semantic_impl(const Tp *pts_ptr, size
             const VoxelKey key = get_voxel_key_inv<Tp, Tp>(x, y, z, inv_voxel_size_);
 
             PointInfo info{x, y, z};
+            info.point_idx = i;
             if constexpr (!std::is_same_v<Tc, std::nullptr_t>) {
                 info.color_x = cols_ptr[idx + 0];
                 info.color_y = cols_ptr[idx + 1];
@@ -281,9 +283,18 @@ void VoxelGridT<VoxelDataT>::integrate_raw_semantic_impl(const Tp *pts_ptr, size
     }
 
     // Phase 2: Process each voxel group in parallel (one thread per voxel)
-    tbb::parallel_for_each(voxel_groups.begin(), voxel_groups.end(), [&](const auto &pair) {
+    tbb::parallel_for_each(voxel_groups.begin(), voxel_groups.end(), [&](auto &pair) {
         const VoxelKey &key = pair.first;
-        const std::vector<PointInfo> &points = pair.second;
+        std::vector<PointInfo> &points = pair.second;
+        // The merge above appends the points of each thread in thread order: restore the input
+        // order, since the semantic vote of a voxel depends on the order of its observations.
+        if (!std::is_sorted(points.begin(), points.end(), [](const PointInfo &a, const PointInfo &b) {
+                return a.point_idx < b.point_idx;
+            })) {
+            std::sort(points.begin(), points.end(), [](const PointInfo &a, const PointInfo &b) {
+                return a.point_idx < b.point_idx;
+            });
+        }
 
         // Get or create voxel (concurrent map is thread-safe)
         auto [it, inserted] = grid_.insert({key, VoxelDataT()});

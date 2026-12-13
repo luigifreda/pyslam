@@ -22,5 +22,9 @@ if [ ! -d "fast3r" ]; then
     # install fast3r as a package
     pip install -e .
 
+    # Fast3R uses RoPE positional embeddings: compile the CUDA kernels (otherwise a slow pytorch version is used)
+    cd fast3r/croco/models/curope
+    python setup.py build_ext --inplace
+    cd ../../../..
 
 fi

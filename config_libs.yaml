@@ -52,6 +52,7 @@ LIB_PATHS:
   vggt: thirdparty/vggt
   vggt_robust: thirdparty/vggt_robust
   solv3r: thirdparty/solv3r
+  loopmap: thirdparty/loopmap
   eov_segmentation: thirdparty/eov_segmentation
   detic: thirdparty/detic, thirdparty/detic/third_party/CenterNet2
   odise: thirdparty/odise

@@ -14,7 +14,7 @@ Author: **[Luigi Freda](https://www.luigifreda.com)**
 - Additional tools for VO (Visual Odometry) and SLAM, with built-in support for both **g2o** and **GTSAM**, along with custom Python bindings for features not available in the original libraries.
 - A modular **sparse-SLAM core**, implemented in **both Python and C++** (with custom pybind11 bindings), allowing users to switch between _high-performance/speed_ and _high-flexibility_ modes. The Python and C++ implementations are interoperable: maps saved by one can be loaded by the other. Further details [here](cpp/core/slam/README.md).
 - A C++ **[direct and semi-direct SLAM](docs/direct_slam.md)** pipeline (`main_slam_direct.py`) with three tracking modes: *KLT* tracks, *hybrid* sparse photometric alignment, and an *SVO*-style **semi-direct** mode with a Bayesian inverse-depth filter. It supports **stereo** and **RGBD** input, plus **monocular** in semi-direct mode, with local bundle adjustment and the same loop closing as the sparse pipeline (with a Sim(3) correction for monocular). Further details [here](docs/direct_slam.md).
-- A modular pipeline for **feed-forward inference of 3D scenes from multiple images**. Supports models like *DUSt3R*, *Mast3r*, *MV-DUSt3R*, *VGGT*, *Robust VGGT*, *DepthFromAnythingV3*, *Fast3R*, and *SOLV3R*, with incremental and streaming sessions for views added over time. Further details [here](pyslam/scene_from_views/README.md).
+- A modular pipeline for **feed-forward inference of 3D scenes from multiple images**. Supports models like *DUSt3R*, *Mast3r*, *MV-DUSt3R*, *VGGT*, *Robust VGGT*, *DepthFromAnythingV3*, *Fast3R*, *SOLV3R*, and *LoopMap*, with incremental and streaming sessions for views added over time. Further details [here](pyslam/scene_from_views/README.md).
 - Built-in support for over **[10 dataset types](#datasets)**.
   
 pySLAM serves as a flexible baseline framework to experiment with VO/SLAM techniques, *[local features](#supported-local-features)*, *[descriptor aggregators](#supported-global-descriptors-and-local-descriptor-aggregation-methods)*, *[global descriptors](#supported-global-descriptors-and-local-descriptor-aggregation-methods)*, *[volumetric integration](#volumetric-reconstruction)*, *[depth prediction](#depth-prediction)*, *[semantic mapping](#semantic-mapping-and-image-segmentation)* and *[direct and semi-direct tracking](docs/direct_slam.md)*. It allows to explore, prototype and develop VO/SLAM pipelines both in Python and C++. pySLAM is a research framework and a work in progress.
@@ -195,7 +195,7 @@ See the demo **video** for release v2.10.0
 
 * `main_semantic_image_segmentation.py` infers and visualize extracted semantic information on each frame of the selected dataset.
 
-* `main_scene_from_views.py` infers 3D scenes from multiple images using models like DUSt3R, Mast3r, MV-DUSt3R, VGGT, Robust VGGT, DepthFromAnythingV3, Fast3R, and SOLV3R (see [here](#feed-forward-inference-of-3d-scenes-from-multiple-image-views)).  
+* `main_scene_from_views.py` infers 3D scenes from multiple images using models like DUSt3R, Mast3r, MV-DUSt3R, VGGT, Robust VGGT, DepthFromAnythingV3, Fast3R, SOLV3R, and LoopMap (see [here](#feed-forward-inference-of-3d-scenes-from-multiple-image-views)).  
 
 
 **Evaluation**:
@@ -826,7 +826,7 @@ When you click the `Draw Ground Truth` button in the GUI (see [here](#slam-gui))
 
 The folder `pyslam/scene_from_views` implements the `scene_from_views` factory: a **unified interface for feed-forward 3D scene reconstruction from multiple views** with a shared `reconstruct()` pipeline (`preprocess_images()` → `infer()` → `postprocess_results()`), plus optional optimizer post-processing. The API is consistent across models while preserving model-specific optimizations. See the main script `main_scene_from_views.py`.
 
-- Feed-forward multi-view reconstruction (poses + fused 3D geometry directly from images): `SceneFromViewsDust3r`, `SceneFromViewsMast3r`, `SceneFromViewsMvdust3r`, `SceneFromViewsVggt`, `SceneFromViewsVggtRobust`, `SceneFromViewsFast3r`, `SceneFromViewsSolv3r`.
+- Feed-forward multi-view reconstruction (poses + fused 3D geometry directly from images): `SceneFromViewsDust3r`, `SceneFromViewsMast3r`, `SceneFromViewsMvdust3r`, `SceneFromViewsVggt`, `SceneFromViewsVggtRobust`, `SceneFromViewsFast3r`, `SceneFromViewsSolv3r`, `SceneFromViewsLoopMap`.
 - Monocular depth pipeline with optional pose/intrinsic outputs when supported by the model variant: `SceneFromViewsDepthAnythingV3`.
 - Global alignment stage for merging views (defaults): `SceneFromViewsDust3r` uses dense alignment; `SceneFromViewsMast3r` uses sparse alignment (both are configurable).
 - Robust view filtering / outlier rejection: `SceneFromViewsVggtRobust` uses anchor-based attention + cosine scoring to reject low-confidence views, then re-runs inference on the survivors.
@@ -1029,6 +1029,7 @@ Both monocular and stereo depth prediction models are available. SGBM algorithm 
 * [VGGT](https://github.com/facebookresearch/vggt): Visual Geometry Grounded Transformer
 * [Robust VGGT](https://github.com/cvlab-kaist/RobustVGGT.git): Emergent Outlier View Rejection in Visual Geometry Grounded Transformers
 * [SOLV3R](https://arxiv.org/abs/2611.02857): 3D Looped Transformer as a Multi-view Solver
+* [LoopMap](https://arxiv.org/abs/2612.10865): Structure-from-Motion by Looping a Feedforward Transformer
 
 See [here](./docs/scene_from_views.md) for further details about `SceneFromViews` architecture. 
 

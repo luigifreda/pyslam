@@ -55,6 +55,25 @@ def test_voxel_semantic_data_label_switch_and_confidence():
     assert voxels.confidences[0] == pytest.approx(0.5, abs=1e-3)
 
 
+@pytest.mark.parametrize("grid_class", ["VoxelSemanticGrid", "VoxelBlockSemanticGrid"])
+def test_voxel_semantic_vote_follows_input_order(grid_class):
+    """Points of one voxel are voted in input order, however TBB splits them across threads.
+
+    K points of label 1 then K points of label 2: in input order the counter reaches 0 on the last
+    point, so the voxel switches to label 2 with counter 1. Any other order ends differently
+    (e.g. label 2 first ends on label 1). The integration groups points per thread, which used to
+    append them in thread order, so the result depended on the scheduling.
+    """
+    K = 50000
+    class_ids = np.repeat(np.array([1, 2], dtype=np.int32), K)
+    for _ in range(10):
+        grid = getattr(volumetric, grid_class)(0.1)
+        grid.integrate(_zeros_points(2 * K), _zeros_colors(2 * K), class_ids, class_ids.copy())
+        voxels = grid.get_voxels(min_count=1, min_confidence=0.0)
+        assert list(voxels.class_ids) == [2] and list(voxels.object_ids) == [2]
+        assert voxels.confidences[0] == pytest.approx(1 / (2 * K), rel=1e-3)
+
+
 def test_probabilistic_voxel_favors_majority_label():
     """Probabilistic voxel should pick the most frequent label."""
     grid = volumetric.VoxelSemanticGridProbabilistic(0.1)

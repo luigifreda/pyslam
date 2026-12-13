@@ -155,5 +155,15 @@ def scene_from_views_factory(
             )
         return SceneFromViewsSolv3r(device=device, **kwargs)
 
+    elif scene_from_views_type == SceneFromViewsType.LOOPMAP:
+        try:
+            from .scene_from_views_loopmap import SceneFromViewsLoopMap
+        except ImportError:
+            SceneFromViewsLoopMap = import_from(
+                "pyslam.scene_from_views.scene_from_views_loopmap",
+                "SceneFromViewsLoopMap",
+            )
+        return SceneFromViewsLoopMap(device=device, **kwargs)
+
     else:
         raise ValueError(f"Invalid scene_from_views_type: {scene_from_views_type}")

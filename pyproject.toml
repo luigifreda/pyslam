@@ -40,7 +40,7 @@ dependencies = [
   "scipy>=1.10.1",
   "scikit-image>=0.24",
   "seaborn==0.13.2",
-  "six==1.14.0",
+  "six==1.17.0",  # six<1.16 cannot import six.moves on Python 3.12 (no find_spec in its meta path importer)
   "sklearn-pandas==1.8.0",
   "termcolor==2.4.0",
   "tf-slim==1.1.0",

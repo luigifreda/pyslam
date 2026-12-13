@@ -29,6 +29,7 @@ This directory contains the implementation of the `scene_from_views` factory, wh
     - [VGGT Robust (Outlier-Aware VGGT)](#vggt-robust-outlier-aware-vggt)
     - [FAST3R](#fast3r)
     - [SOLV3R (3D Looped Transformer as a Multi-view Solver)](#solv3r-3d-looped-transformer-as-a-multi-view-solver)
+    - [LOOPMAP (Structure-from-Motion by Looping a Feedforward Transformer)](#loopmap-structure-from-motion-by-looping-a-feedforward-transformer)
   - [Scene Optimization Modules](#scene-optimization-modules)
     - [Overview](#overview)
     - [Available Optimizers](#available-optimizers)
@@ -71,9 +72,9 @@ This directory contains the implementation of the `scene_from_views` factory, wh
 <img src="../../docs/images/scene_from_views/scene_from_views.png" alt="3D Scene From Views" /> 
 </p>
 
-This diagram illustrates the architecture of the *Scene from Views* module, which provides a unified interface for feed-forward 3D scene reconstruction from multiple views. At its core, the `scene_from_views_factory` instantiates specific reconstruction models based on the selected `SceneFromViewsType`, such as `DUST3R`, `MAST3R`, `DEPTH_ANYTHING_V3`, `MVDUST3R`, `VGGT`, `VGGT_ROBUST`, `FAST3R`, and `SOLV3R`.
+This diagram illustrates the architecture of the *Scene from Views* module, which provides a unified interface for feed-forward 3D scene reconstruction from multiple views. At its core, the `scene_from_views_factory` instantiates specific reconstruction models based on the selected `SceneFromViewsType`, such as `DUST3R`, `MAST3R`, `DEPTH_ANYTHING_V3`, `MVDUST3R`, `VGGT`, `VGGT_ROBUST`, `FAST3R`, `SOLV3R`, and `LOOPMAP`.
 
-Each type creates a corresponding implementation (e.g., `SceneFromViewsDust3r`, `SceneFromViewsMast3r`, `SceneFromViewsDepthAnythingV3`, `SceneFromViewsMvdust3r`, `SceneFromViewsVggt`, `SceneFromViewsVggtRobust`, `SceneFromViewsFast3r`, `SceneFromViewsSolv3r`), all inheriting from a common `SceneFromViewsBase`. This base class implements a unified three-step reconstruction pipeline: `preprocess_images()` prepares input images for the specific model, `infer()` runs model inference, and `postprocess_results()` converts raw model output to a standardized `SceneFromViewsResult` format containing merged point clouds, meshes, camera poses, and optional depth maps or intrinsics, with optional optimizer post-processing.
+Each type creates a corresponding implementation (e.g., `SceneFromViewsDust3r`, `SceneFromViewsMast3r`, `SceneFromViewsDepthAnythingV3`, `SceneFromViewsMvdust3r`, `SceneFromViewsVggt`, `SceneFromViewsVggtRobust`, `SceneFromViewsFast3r`, `SceneFromViewsSolv3r`, `SceneFromViewsLoopMap`), all inheriting from a common `SceneFromViewsBase`. This base class implements a unified three-step reconstruction pipeline: `preprocess_images()` prepares input images for the specific model, `infer()` runs model inference, and `postprocess_results()` converts raw model output to a standardized `SceneFromViewsResult` format containing merged point clouds, meshes, camera poses, and optional depth maps or intrinsics, with optional optimizer post-processing.
 
 The module supports both pairwise models (DUSt3R, MASt3R) that process image pairs and perform global alignment, as well as multi-view models (MV-DUSt3R, VGGT, FAST3R) that process multiple views simultaneously in a single forward pass, and the multi-view solver SOLV3R, which refines one state per view over a number of solver calls. On top of the one-shot `reconstruct()`, every model can be driven through a session (`create_session()`) that keeps a reconstruction up to date as views are added over time (see [Sessions](#sessions-views-added-over-time)). This modular design enables flexible integration of diverse 3D reconstruction techniques while maintaining a consistent API across different model architectures.
 
@@ -184,16 +185,22 @@ Each derived class extends `SceneFromViewsBase` and implements the three special
    - Returns camera-to-world poses in the frame of the first view, intrinsics, depth, confidences and world points; no intrinsics needed, no global alignment
    - Native sessions: `Solv3rIncrementalSession` (new views join the ongoing solve, `refine()` runs more calls) and `Solv3rStreamingSession` (SOLV3R's `StreamingSolver`, bounded window)
 
+9. **`SceneFromViewsLoopMap`** (`scene_from_views_loopmap.py`)
+   - Wraps LOOPMAP (Structure-from-Motion by Looping a Feedforward Transformer)
+   - Encodes the images once, then loops a pretrained VGGT-Omega over a latent state until LoopMap's adaptive stopping rule fires (or a fixed number of passes)
+   - Returns camera-to-world poses in the frame of the first view, intrinsics, z-depth and world points; no confidences (points are filtered with LoopMap's edge mask); no intrinsics needed, no global alignment
+   - Sessions: the generic `BufferedSession` (a LoopMap loop can be resumed, but not extended with new views)
+
 ### Capability Quick Reference
 
-- **Feed-forward multi-view reconstruction** (poses + fused geometry directly from images): `SceneFromViewsDust3r`, `SceneFromViewsMast3r`, `SceneFromViewsMvdust3r`, `SceneFromViewsVggt`, `SceneFromViewsVggtRobust`, `SceneFromViewsFast3r`, `SceneFromViewsSolv3r`.
+- **Feed-forward multi-view reconstruction** (poses + fused geometry directly from images): `SceneFromViewsDust3r`, `SceneFromViewsMast3r`, `SceneFromViewsMvdust3r`, `SceneFromViewsVggt`, `SceneFromViewsVggtRobust`, `SceneFromViewsFast3r`, `SceneFromViewsSolv3r`, `SceneFromViewsLoopMap`.
 - **Views added over time** (incremental / streaming sessions): native in `SceneFromViewsSolv3r`; generic `BufferedSession` for every other model
 - **Large-scale reconstruction** (1000+ images in one pass): `SceneFromViewsFast3r` (designed for processing very large image collections efficiently)
 - **Robust view filtering / outlier rejection**: `SceneFromViewsVggtRobust` (anchor-based attention + cosine scoring; re-runs inference on the survivor set)
 - **Monocular depth pipeline with optional poses/intrinsics**: `SceneFromViewsDepthAnythingV3`
 - **Global alignment optimization stage for merging views** (defaults): `SceneFromViewsDust3r` (dense alignment) and `SceneFromViewsMast3r` (sparse alignment; configurable)
 
-Note that DUSt3R and MASt3R are **pairwise models**: they take two images at a time. They are feed-forward per pair; multi-view reconstruction is then obtained by global alignment / optimization over all pairwise pointmaps. Fast3R, MV-DUSt3R, and VGGT are **multi-view models** that process all images simultaneously in a single forward pass. SOLV3R is a **multi-view solver**: one state per view, refined by the same Transformer block at every call, so a solve can be continued, extended with new views, or partly held fixed.
+Note that DUSt3R and MASt3R are **pairwise models**: they take two images at a time. They are feed-forward per pair; multi-view reconstruction is then obtained by global alignment / optimization over all pairwise pointmaps. Fast3R, MV-DUSt3R, and VGGT are **multi-view models** that process all images simultaneously in a single forward pass. SOLV3R is a **multi-view solver**: one state per view, refined by the same Transformer block at every call, so a solve can be continued, extended with new views, or partly held fixed. LOOPMAP loops a feed-forward multi-view model at test time: the images are encoded once and the same weights refine all views jointly, pass after pass, until an adaptive stopping rule fires.
 
 All models return a standardized `SceneFromViewsResult`; optional outputs (meshes, intrinsics, depth maps, confidences) may be `None` depending on the model.
 
@@ -208,6 +215,7 @@ The `SceneFromViewsType` enum (`scene_from_views_types.py`) defines all supporte
 - `DUST3R`
 - `FAST3R`
 - `SOLV3R`
+- `LOOPMAP`
 
 ### Sessions: Views Added Over Time
 
@@ -438,6 +446,27 @@ Observations:
 - For this benchmark, VGGT's aggregator was cast to bf16 (`SceneFromViewsVggt` keeps fp32 weights). With fp32 weights (4.7 GB), only about 6 frames fit on this GPU. The pose difference between the bf16 and fp32 runs is about 1 mm on 4 frames. Offline VGGT on 103 frames still runs out of memory.
 
 ---
+
+### LOOPMAP (Structure-from-Motion by Looping a Feedforward Transformer)
+
+**Description**: LOOPMAP turns a pretrained feed-forward reconstruction model (VGGT-Omega, DINOv3 image encoder) into an iterative one at test time. The images are encoded once; a single linear layer fuses the previous latent state with the re-injected image tokens, and the same weights then refine all views jointly, pass after pass. An adaptive stopping rule on the latent-token RMSE between passes decides when to stop. The paper evaluates it up to 2,048 views per scene, and as a monocular SLAM back end on keyframes.
+
+**Key Features** (as used in this framework):
+- Adaptive number of passes (LoopMap's default rule, bounded by `max_steps`, default 32; `adaptive_cutoff` overrides the cutoff) or exactly `max_steps` passes (`adaptive_stopping=False`)
+- Camera-to-world poses (OpenCV axes) in the frame of the first view, intrinsics in pixels at the model resolution, z-depth and world points, up to scale; no intrinsics needed and no global alignment
+- No confidence output: points that are not finite, have non-positive depth, or lie on depth/normal edges (LoopMap's `non_edge_masks`, MapAnything's rule; `filter_edges=False` keeps them) are dropped from the point clouds
+- Model resolution: long side 512 (`long_side`), sides multiple of 16, no crop; every view takes the grid of the first one. Views whose aspect ratio differs by more than 1% are rejected (`resize_policy="stretch"` resizes them instead), as in `loopmap.load_images`
+- `memory_efficient=True` enables LoopMap's `MemoryEfficientInference` (lower peak VRAM for long sequences)
+- bfloat16 inference on CUDA (encoder and aggregator; fusion and heads in fp32)
+- Views added over time: generic `BufferedSession` (see [Sessions](#sessions-views-added-over-time))
+
+**Reference Paper**:
+"Structure-from-Motion by Looping a Feedforward Transformer", Meta Reality Labs and CMU, 2026.
+[Paper](https://arxiv.org/abs/2612.10865) | [Repository](https://github.com/facebookresearch/loopmap) | [Project page](https://facebookresearch.github.io/loopmap/)
+
+**Implementation**: `SceneFromViewsLoopMap` (`scene_from_views_loopmap.py`, depends on `thirdparty/loopmap`, imported through `config_libs.yaml`)
+
+**Note**: the weights (Hugging Face `facebook/loopmap`, 4.6 GB) are **gated**: accept the license on the [model page](https://huggingface.co/facebook/loopmap), then log in with `hf auth login`; they are downloaded on first use into the Hugging Face cache (override with `model_path`: a local `.safetensors` file or a repo id). Code and weights are under the FAIR Noncommercial Research License: **non-commercial research use only**. LoopMap's README reports a peak of 5.5 GB of VRAM for 10 frames and 12.6 GB for 100 frames at 624x416 (H200, 4 passes).
 
 ## Scene Optimization Modules
 

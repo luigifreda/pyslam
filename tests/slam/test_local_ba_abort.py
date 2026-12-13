@@ -60,7 +60,9 @@ class TestAbortedLocalBundleAdjustment(LocalBaAbortCase):
             p for p in self.points if not p.is_bad() and p.num_observations() > 2
         ]
         candidates.sort(key=lambda p: p.num_observations(), reverse=True)
-        delays = (0.0, 0.001, 0.002, 0.004)
+        # On the C++ core the delay also covers building the graph and the 5 ms poll of the
+        # monitor thread: about 6-12 ms pass before g2o's first iteration, hence the longer delays.
+        delays = (0.0, 0.001, 0.002, 0.004, 0.008, 0.012, 0.016, 0.024)
         num_reported = 0
         for delay, point in zip(delays, candidates):
             self._restore_map()

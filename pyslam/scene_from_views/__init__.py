@@ -44,6 +44,7 @@ _BACKENDS = {
     "SceneFromViewsDust3r": "scene_from_views_dust3r",
     "SceneFromViewsFast3r": "scene_from_views_fast3r",
     "SceneFromViewsSolv3r": "scene_from_views_solv3r",
+    "SceneFromViewsLoopMap": "scene_from_views_loopmap",
 }
 
 

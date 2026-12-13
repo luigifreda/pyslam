@@ -370,7 +370,16 @@ void VoxelBlockGridT<VoxelDataT>::integrate_raw_preorder_no_block_mutex(
     // Process each block in parallel (one thread per block)
     tbb::parallel_for_each(block_groups.begin(), block_groups.end(), [&](auto &pair) {
         const BlockKey &block_key = pair.first;
-        const std::vector<PointInfo> &points = pair.second;
+        std::vector<PointInfo> &points = pair.second;
+        // The merge above appends the points of each thread in thread order: restore the input
+        // order, since the semantic vote of a voxel depends on the order of its observations.
+        if (!std::is_sorted(points.begin(), points.end(), [](const PointInfo &a, const PointInfo &b) {
+                return a.point_idx < b.point_idx;
+            })) {
+            std::sort(points.begin(), points.end(), [](const PointInfo &a, const PointInfo &b) {
+                return a.point_idx < b.point_idx;
+            });
+        }
 
         // Create/find the block once (concurrent map → no external lock needed)
         // Note: tbb::concurrent_unordered_map::insert() returns a pair<iterator, bool>
