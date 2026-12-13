@@ -1,6 +1,6 @@
 [project]
 name = "pyslam"
-version = "2.15.0"
+version = "2.16.0"
 authors = [{ name = "Luigi Freda", email = "luigifreda@gmail.com" }]
 maintainers = [{ name = "Luigi Freda", email = "luigifreda@gmail.com" }]
 description = "pySLAM is a Python-based Visual SLAM pipeline that supports monocular, stereo, and RGB-D cameras. It offers a wide range of modern local and global features, multiple loop-closing strategies, a volumetric reconstruction pipeline, integration of depth prediction models, and semantic segmentation for enhanced scene understanding."
@@ -40,7 +40,7 @@ dependencies = [
   "scipy>=1.10.1",
   "scikit-image>=0.24",
   "seaborn==0.13.2",
-  "six==1.17.0",  # six<1.16 cannot import six.moves on Python 3.12 (no find_spec in its meta path importer)
+  "six==1.17.0",                # six<1.16 cannot import six.moves on Python 3.12 (no find_spec in its meta path importer)
   "sklearn-pandas==1.8.0",
   "termcolor==2.4.0",
   "tf-slim==1.1.0",

@@ -179,7 +179,7 @@ Another cornerstone of the framework is standardized dataset handling. By provid
 
 Functionally, pySLAM supports the full visual SLAM pipeline with monocular, stereo, and RGB-D configurations. It accommodates both traditional local features and deep-learning-based methods, and includes loop closure detection integrated with optimization backends like g2o\cite{g2o_kummerle} and GTSAM\cite{factor_graphs_for_robot_perception}. The framework also supports 3D reconstruction via different voxel grid models, TSDF\cite{dong2022ash} and emerging techniques like Gaussian Splatting\cite{bao20253d}, and integrates deep learning models for depth prediction and semantic scene understanding.
 
-Beyond SLAM, pySLAM also provides a unified \textit{ScenefromViews} architecture for modern feed-forward inference of 3D scenes from multiple views. The module supports both pairwise models (DUSt3R\cite{wang2023dust3r}, MASt3R\cite{leroy2024grounding}) that process image pairs and perform global alignment, as well as multi-view models (Depth Anything V3\cite{depthanything3}, MV-DUSt3R\cite{tang2025mv}, VGGT\cite{wang2025vggt}, robust VGGT\cite{vggt_robust}, and Fast3R\cite{yang2025fast3r}) that process multiple views simultaneously in a single forward pass, and the multi-view solver SOLV3R\cite{kwak2026solv3r}. Sessions extend the same interface to views added over time, in an incremental or a streaming mode. This modular design enables flexible integration of diverse 3D reconstruction techniques while maintaining a consistent API across different model architectures.
+Beyond SLAM, pySLAM also provides a unified \textit{ScenefromViews} architecture for modern feed-forward inference of 3D scenes from multiple views. The module supports both pairwise models (DUSt3R\cite{wang2023dust3r}, MASt3R\cite{leroy2024grounding}) that process image pairs and perform global alignment, as well as multi-view models (Depth Anything V3\cite{depthanything3}, MV-DUSt3R\cite{tang2025mv}, VGGT\cite{wang2025vggt}, robust VGGT\cite{vggt_robust}, and Fast3R\cite{yang2025fast3r}) that process multiple views simultaneously in a single forward pass, the multi-view solver SOLV3R\cite{kwak2026solv3r}, and LoopMap\cite{pan2026loopmap}, a looped feed-forward Transformer with adaptive stopping. Sessions extend the same interface to views added over time, in an incremental or a streaming mode. This modular design enables flexible integration of diverse 3D reconstruction techniques while maintaining a consistent API across different model architectures.
 
 Together, these capabilities position pySLAM as a powerful research toolkit -- aiming to be a ``Swiss army knife`` for SLAM development, evaluation, and education. By streamlining reproducibility, supporting modular experimentation, and lowering the technical threshold for entry, pySLAM addresses some of the most persistent challenges in contemporary SLAM research.
 
@@ -219,7 +219,7 @@ The remainder of this document is organized as follows. Section~\ref{main-featur
     \textbf{\protect\hyperlink{semantic-mapping-and-image-segmentation}{semantic understanding}} of
     the scene, such as DeepLabv3\cite{chen2017rethinking}, Segformer\cite{xie2021segformer}, CLIP\cite{lin2023clip}, EOV-Seg\cite{eov_seg}, DETIC\cite{detic}, ODISE\cite{odise}, RFDETR\cite{rfdetr}, and YOLO\cite{redmon2016yolo,redmon2017yolo9000,redmon2018yolov3,bochkovskiy2020yolov4,jocher2020yolov5, wang2022yolov7, jocher2023yolov8, sapkota2025ultralytics}.
     
-    \item A \textbf{\protect\hyperlink{scene-from-views}{Scene from Views}} module providing a unified interface for feed-forward inference of 3D scenes from multiple views, supporting models such as DUSt3R\cite{wang2023dust3r}, MASt3R\cite{leroy2024grounding}, Depth Anything V3\cite{depthanything3}, MV-DUSt3R\cite{tang2025mv}, VGGT\cite{wang2025vggt}, Fast3R\cite{yang2025fast3r}, and SOLV3R\cite{kwak2026solv3r}, with incremental and streaming sessions for views added over time.
+    \item A \textbf{\protect\hyperlink{scene-from-views}{Scene from Views}} module providing a unified interface for feed-forward inference of 3D scenes from multiple views, supporting models such as DUSt3R\cite{wang2023dust3r}, MASt3R\cite{leroy2024grounding}, Depth Anything V3\cite{depthanything3}, MV-DUSt3R\cite{tang2025mv}, VGGT\cite{wang2025vggt}, Fast3R\cite{yang2025fast3r}, SOLV3R\cite{kwak2026solv3r}, and LoopMap\cite{pan2026loopmap}, with incremental and streaming sessions for views added over time.
     
     \item A modular sparse SLAM \textbf{\protect\hyperlink{cpp-core}{Core}}, implemented both in Python and C++ (with custom pybind11 bindings), allowing users to switch between high-performance/speed and high-flexibility modes.
 
@@ -330,7 +330,7 @@ camera pose estimation.
   \protect\hyperlink{evaluating-slam}{here}).
   \item
   \texttt{main\_scene\_from\_views.py} infers 3D scenes from multiple
-  images using models like Mast3r, VGGT, DepthFromAnythingV3, Fast3R, and SOLV3R (see
+  images using models like Mast3r, VGGT, DepthFromAnythingV3, Fast3R, SOLV3R, and LoopMap (see
   \protect\hyperlink{scene-from-views}{here}).
 \end{itemize}
 
@@ -759,11 +759,11 @@ Appendix~\ref{visual-models-appendix} describes how to install the models, their
 \label{Fig:SceneFromViews}
 \end{figure}
 
-The diagram in Fig.~\ref{Fig:SceneFromViews} illustrates the architecture of the \textit{Scene from Views} module, which provides a unified interface for feed-forward 3D scene reconstruction from multiple views. At its core, the \texttt{scene\_from\_views\_factory} instantiates specific reconstruction models based on the selected \texttt{SceneFromViewsType}, such as \texttt{DUST3R}\cite{wang2023dust3r}, \texttt{MAST3R}\cite{leroy2024grounding}, \texttt{DEPTH\_ANYTHING\_V3}\cite{depthanything3}, \texttt{MVDUST3R}\cite{tang2025mv}, \texttt{VGGT}\cite{wang2025vggt}, \texttt{VGGT\_ROBUST}\cite{vggt_robust}, \texttt{FAST3R}\cite{yang2025fast3r}, and \texttt{SOLV3R}\cite{kwak2026solv3r}.
+The diagram in Fig.~\ref{Fig:SceneFromViews} illustrates the architecture of the \textit{Scene from Views} module, which provides a unified interface for feed-forward 3D scene reconstruction from multiple views. At its core, the \texttt{scene\_from\_views\_factory} instantiates specific reconstruction models based on the selected \texttt{SceneFromViewsType}, such as \texttt{DUST3R}\cite{wang2023dust3r}, \texttt{MAST3R}\cite{leroy2024grounding}, \texttt{DEPTH\_ANYTHING\_V3}\cite{depthanything3}, \texttt{MVDUST3R}\cite{tang2025mv}, \texttt{VGGT}\cite{wang2025vggt}, \texttt{VGGT\_ROBUST}\cite{vggt_robust}, \texttt{FAST3R}\cite{yang2025fast3r}, \texttt{SOLV3R}\cite{kwak2026solv3r}, and \texttt{LOOPMAP}\cite{pan2026loopmap}.
 
-Each type creates a corresponding implementation (e.g., \texttt{SceneFromViewsDust3r}, \texttt{SceneFromViewsMast3r}, \texttt{SceneFromViewsDepthAnythingV3}, \texttt{SceneFromViewsMvdust3r}, \texttt{SceneFromViewsVggt}, \texttt{SceneFromViewsVggtRobust}, \texttt{SceneFromViewsFast3r}, \texttt{SceneFromViewsSolv3r}), all inheriting from a common \texttt{SceneFromViewsBase}. This base class implements a unified three-step reconstruction pipeline: \texttt{preprocess\_images()} prepares input images for the specific model, \texttt{infer()} runs model inference, and \texttt{postprocess\_results()} converts raw model output to a standardized \texttt{SceneFromViewsResult} format containing merged point clouds, meshes, camera poses, and optional depth maps or intrinsics.
+Each type creates a corresponding implementation (e.g., \texttt{SceneFromViewsDust3r}, \texttt{SceneFromViewsMast3r}, \texttt{SceneFromViewsDepthAnythingV3}, \texttt{SceneFromViewsMvdust3r}, \texttt{SceneFromViewsVggt}, \texttt{SceneFromViewsVggtRobust}, \texttt{SceneFromViewsFast3r}, \texttt{SceneFromViewsSolv3r}, \texttt{SceneFromViewsLoopMap}), all inheriting from a common \texttt{SceneFromViewsBase}. This base class implements a unified three-step reconstruction pipeline: \texttt{preprocess\_images()} prepares input images for the specific model, \texttt{infer()} runs model inference, and \texttt{postprocess\_results()} converts raw model output to a standardized \texttt{SceneFromViewsResult} format containing merged point clouds, meshes, camera poses, and optional depth maps or intrinsics.
 
-The module supports both pairwise models (\texttt{DUSt3R}\cite{wang2023dust3r}, \texttt{MASt3R}\cite{leroy2024grounding}) that are feed-forward per pair and then run global alignment, as well as multi-view models (\texttt{DEPTH\_ANYTHING\_V3}\cite{depthanything3}, \texttt{MV-DUSt3R}\cite{tang2025mv}, \texttt{VGGT}\cite{wang2025vggt}, \texttt{Robust VGGT}\cite{vggt_robust}, \texttt{FAST3R}\cite{yang2025fast3r}) that process multiple views simultaneously in a single forward pass. \texttt{SOLV3R}\cite{kwak2026solv3r} is a multi-view solver: it keeps one state per view and refines all states with the same looped Transformer block at every call, so a solve can be continued, extended with new views, or partly held fixed. This modular design enables flexible integration of diverse 3D reconstruction techniques while maintaining a consistent API across different model architectures.
+The module supports both pairwise models (\texttt{DUSt3R}\cite{wang2023dust3r}, \texttt{MASt3R}\cite{leroy2024grounding}) that are feed-forward per pair and then run global alignment, as well as multi-view models (\texttt{DEPTH\_ANYTHING\_V3}\cite{depthanything3}, \texttt{MV-DUSt3R}\cite{tang2025mv}, \texttt{VGGT}\cite{wang2025vggt}, \texttt{Robust VGGT}\cite{vggt_robust}, \texttt{FAST3R}\cite{yang2025fast3r}) that process multiple views simultaneously in a single forward pass. \texttt{SOLV3R}\cite{kwak2026solv3r} is a multi-view solver: it keeps one state per view and refines all states with the same looped Transformer block at every call, so a solve can be continued, extended with new views, or partly held fixed. \texttt{LoopMap}\cite{pan2026loopmap} applies the same idea to a VGGT-style feed-forward Transformer: it loops the network on its own latent tokens and stops adaptively when they converge, returning camera-to-world poses, intrinsics, depth maps, and point maps; points on depth edges are filtered out. This modular design enables flexible integration of diverse 3D reconstruction techniques while maintaining a consistent API across different model architectures.
 
 \paragraph{Sessions.} \texttt{reconstruct()} is stateless: it reconstructs a fixed set of images. For views that arrive over time, such as the keyframes of a SLAM run, \texttt{create\_session()} returns a \texttt{SceneFromViewsSession} that keeps one reconstruction up to date. Views are added with \texttt{add\_views()} and keep stable identifiers; \texttt{result()} returns the current estimate of every view, the views changed by the last update, and the pose of each view when it was first estimated. In the \textit{incremental} mode every view is kept and every estimate can change; in the \textit{streaming} mode the first views anchor the solve, the latest ones are refined, and the views that leave a bounded window keep their last estimate, so memory and time per update stay bounded. All estimates of a session are expressed in the frame and scale of its first estimate: feed-forward models answer each run in their own gauge, so each update is aligned to the previous estimates with a similarity transform (rotation from the chordal mean over the overlapping views, scale from the median depth ratio). Every model gets a generic session, which re-runs \texttt{reconstruct()} on the buffered views or on a sliding window; \texttt{SceneFromViewsSolv3r} extends its solve natively, appending new views to the ongoing solve (incremental) or using SOLV3R's streaming solver with anchors, a strided memory of held frames, and a refined recent window (streaming).
 
@@ -1040,6 +1040,8 @@ Images}\label{supported-models-for-feed-forward-inference-of-3d-scenes-from-mult
   \href{https://arxiv.org/abs/2501.13928}{Fast3R}\cite{yang2025fast3r}: Fast3R: Towards 3D Reconstruction of 1000+ Images in One Forward Pass
 \item
   \href{https://arxiv.org/abs/2611.02857}{SOLV3R}\cite{kwak2026solv3r}: 3D Looped Transformer as a Multi-view Solver
+\item
+  \href{https://arxiv.org/abs/2612.10865}{LoopMap}\cite{pan2026loopmap}: Structure-from-Motion by Looping a Feedforward Transformer
 \end{itemize}
 
 See \href{https://github.com/luigifreda/pyslam/blob/master/pyslam/scene_from_views/README.md}{here} for further details about
@@ -2332,7 +2334,8 @@ maintaining model-specific optimizations. See the main script
   Feed-forward multi-view reconstruction (poses + fused 3D geometry
   directly from images): \texttt{SceneFromViewsDust3r},
   \texttt{SceneFromViewsMast3r}, \texttt{SceneFromViewsMvdust3r},
-  \texttt{SceneFromViewsVggt}, \texttt{SceneFromViewsVggtRobust}, \texttt{SceneFromViewsFast3r}, \texttt{SceneFromViewsSolv3r}.
+  \texttt{SceneFromViewsVggt}, \texttt{SceneFromViewsVggtRobust}, \texttt{SceneFromViewsFast3r}, \texttt{SceneFromViewsSolv3r},
+  \texttt{SceneFromViewsLoopMap}.
 \item
   Views added over time: \texttt{create\_session("incremental")} or
   \texttt{create\_session("streaming")} on any reconstructor
@@ -2357,6 +2360,8 @@ all pairwise pointmaps. \texttt{MV-DUSt3R}, \texttt{VGGT}, and
 \texttt{Fast3R} are multi-view models that process all images
 simultaneously in a single forward pass. \texttt{SOLV3R} is a multi-view
 solver that refines one state per view over a number of solver calls.
+\texttt{LoopMap} loops a feed-forward Transformer over all views and
+stops adaptively once its latent tokens converge.
 
 All models return standardized \texttt{SceneFromViewsResult} output
 containing point clouds, meshes, camera poses, depth maps, and

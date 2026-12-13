@@ -1,6 +1,6 @@
 <p align="center"><img src="./images/pyslam-logo.png" height="160"></p>
 
-# pySLAM v2.15.0
+# pySLAM v2.16.0
 
 Author: **[Luigi Freda](https://www.luigifreda.com)**
 
@@ -53,7 +53,7 @@ See the demo **video** for release v2.10.0
 
 <!-- TOC -->
 
-- [pySLAM v2.15.0](#pyslam-v2150)
+- [pySLAM v2.16.0](#pyslam-v2160)
   - [Table of contents](#table-of-contents)
   - [Overview](#overview)
     - [Main Scripts](#main-scripts)

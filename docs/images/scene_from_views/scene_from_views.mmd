@@ -18,6 +18,7 @@ graph LR;
     scene_from_views_factory -->|"`_SceneFromViewsType.DUST3R_`"| SceneFromViewsDust3r;
     scene_from_views_factory -->|"`_SceneFromViewsType.FAST3R_`"| SceneFromViewsFast3r;
     scene_from_views_factory -->|"`_SceneFromViewsType.SOLV3R_`"| SceneFromViewsSolv3r;
+    scene_from_views_factory -->|"`_SceneFromViewsType.LOOPMAP_`"| SceneFromViewsLoopMap;
 
     %% Factory uses enum
     scene_from_views_factory -->|"`_uses_`"| SceneFromViewsType;
@@ -31,6 +32,7 @@ graph LR;
     SceneFromViewsDust3r -->|"`_is-a_`"| SceneFromViewsBase;
     SceneFromViewsFast3r -->|"`_is-a_`"| SceneFromViewsBase;
     SceneFromViewsSolv3r -->|"`_is-a_`"| SceneFromViewsBase;
+    SceneFromViewsLoopMap -->|"`_is-a_`"| SceneFromViewsBase;
 
     %% Base class returns result
     SceneFromViewsBase -->|"`_returns_`"| SceneFromViewsResult;
@@ -64,6 +66,7 @@ graph LR;
     class SceneFromViewsDust3r implementation;
     class SceneFromViewsFast3r implementation;
     class SceneFromViewsSolv3r implementation;
+    class SceneFromViewsLoopMap implementation;
 
     %% Sessions
     class SceneFromViewsSession session;
