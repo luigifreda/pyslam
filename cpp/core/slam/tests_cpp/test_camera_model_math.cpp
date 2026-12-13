@@ -218,6 +218,35 @@ void test_radtan8() {
     require(!project(Eigen::Vector3d(0, 0, -0.2), uv, nullptr), "radtan behind camera");
 }
 
+// A strong 5-coefficient calibration (TUM fr1, k4..k6 = 0): every pixel must unproject.
+// Newton used to stop on a looser residual than the one the result was accepted with, so
+// about a third of the converged pixels, scattered over the image, were rejected.
+void test_radtan8_unprojects_every_pixel() {
+    const double fx = 517.306408, fy = 516.469215, cx = 318.643040, cy = 255.313989;
+    const double k1 = 0.262383, k2 = -0.953104, p1 = -0.005358, p2 = 0.002628, k3 = 1.163314;
+    int failed = 0;
+    double max_error = 0.0;
+    for (int v = 0; v < 480; v += 2) {
+        for (int u = 0; u < 640; u += 2) {
+            const Eigen::Vector2d uv(u, v);
+            Eigen::Vector3d bearing;
+            if (!unproject_pinhole_radtan8_bearing(fx, fy, cx, cy, k1, k2, p1, p2, k3, 0.0, 0.0, 0.0,
+                                                   uv, bearing,
+                                                   static_cast<Eigen::Matrix<double, 3, 2> *>(nullptr))) {
+                ++failed;
+                continue;
+            }
+            Eigen::Vector2d reprojected;
+            require(project_pinhole_radtan8(fx, fy, cx, cy, k1, k2, p1, p2, k3, 0.0, 0.0, 0.0, bearing,
+                                            reprojected, static_cast<Eigen::Matrix<double, 2, 3> *>(nullptr)),
+                    "radtan8 reprojects an unprojected pixel");
+            max_error = std::max(max_error, (reprojected - uv).norm());
+        }
+    }
+    require(failed == 0, "radtan8 unprojects every pixel (" + std::to_string(failed) + " failed)");
+    require(max_error < 1e-8, "radtan8 pixel round trip");
+}
+
 void test_double_sphere() {
     const double fx = 250.0;
     const double fy = 260.0;
@@ -256,6 +285,7 @@ int main() {
         test_pinhole();
         test_kannala_brandt4();
         test_radtan8();
+        test_radtan8_unprojects_every_pixel();
         test_double_sphere();
         std::cout << "camera model math tests passed" << std::endl;
         return 0;

@@ -20,6 +20,7 @@
 import torch
 import numpy as np
 import scipy.cluster.hierarchy as sch
+from scipy.spatial.distance import squareform
 
 from .scene_optimizer_base import SceneOptimizerBase
 from .scene_optimizer_config import adapt_config_for_subsample
@@ -192,7 +193,7 @@ class SparseSceneOptimizer(SceneOptimizerBase):
             pws.fill_diagonal_(1)
             pws = to_numpy(pws)
             distance_matrix = np.where(pws, 1 - pws, 2)
-            condensed_distance_matrix = sch.distance.squareform(distance_matrix)
+            condensed_distance_matrix = squareform(distance_matrix)
             Z = sch.linkage(condensed_distance_matrix, method=linkage)
 
             tree = np.eye(len(filelist))

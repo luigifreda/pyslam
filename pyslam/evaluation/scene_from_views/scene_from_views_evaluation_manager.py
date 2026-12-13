@@ -23,7 +23,8 @@ datasets, the frame sets to take from each dataset, the methods, and the metric 
 (dataset, frame set, method) is one job, run in its own process by scene_from_views_evaluator.py
 (so that each method starts with a free GPU and a crash or out-of-memory only fails its job). Each
 job writes <output>/<dataset>/<frame set>/<method>/metrics.json, and create_report() gathers them
-into report.csv, report.md, report.html and plots.
+into report.csv, report.md, report.html and plots, and report_gpu.md/.csv, the GPU memory each
+method needed against the number of views, and which runs did not fit on this GPU.
 """
 
 import json
@@ -69,6 +70,7 @@ kReportColumns = [
     "reconstruction_time_s",
     "model_load_time_s",
     "gpu_peak_memory_gb",
+    "gpu_process_peak_gb",
     "error",
 ]
 # Metrics plotted against the number of views (lower is better for the first four)
@@ -76,13 +78,15 @@ kPlotMetrics = ["ate_rmse", "rot_err_median", "chamfer", "accuracy_mean", "AUC@3
 
 
 def _frame_set_label(frame_set):
-    return (
-        f"start{frame_set['start_frame_id']}_n{frame_set['num_frames']}_stride{frame_set['stride']}"
-    )
+    prefix = f"start{frame_set['start_frame_id']}_n{frame_set['num_frames']}"
+    if frame_set.get("stride") is not None:
+        return f"{prefix}_stride{frame_set['stride']}"
+    return f"{prefix}_end{frame_set['end_frame_id']}"
 
 
 def expand_frame_sets(frame_sets):
-    """Each frame set is {start_frame_id, num_frames, stride}; num_frames (and start_frame_id)
+    """Each frame set is {start_frame_id, num_frames, stride} or {start_frame_id, num_frames,
+    end_frame_id} (the frames spread evenly up to end_frame_id); num_frames (and start_frame_id)
     can be lists, which expand into one frame set per value."""
     expanded = []
     for fs in frame_sets:
@@ -94,13 +98,12 @@ def expand_frame_sets(frame_sets):
         nums = fs["num_frames"] if isinstance(fs["num_frames"], list) else [fs["num_frames"]]
         for start in starts:
             for num in nums:
-                expanded.append(
-                    {
-                        "start_frame_id": int(start),
-                        "num_frames": int(num),
-                        "stride": int(fs["stride"]),
-                    }
-                )
+                frame_set = {"start_frame_id": int(start), "num_frames": int(num)}
+                if "end_frame_id" in fs:
+                    frame_set["end_frame_id"] = int(fs["end_frame_id"])
+                else:
+                    frame_set["stride"] = int(fs["stride"])
+                expanded.append(frame_set)
     return expanded
 
 
@@ -193,7 +196,9 @@ class SceneFromViewsEvaluationManager:
                 job_path,
             ]
             env = dict(os.environ)
-            env.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")  # less fragmentation
+            env.setdefault(
+                "PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True"
+            )  # less fragmentation
             with open(log_path, "w") as log:
                 try:
                     process = subprocess.run(
@@ -279,8 +284,140 @@ class SceneFromViewsEvaluationManager:
             open_browser=open_browser,
         )
         self.create_plots(df)
+        self.create_gpu_report(df)
         Printer.green(f"Report saved in {self.output_path}")
         return table
+
+    def create_gpu_report(self, df):
+        """
+        report_gpu.csv/.md and plots/gpu_memory.png: for each method and number of views (over all
+        the datasets and frame sets), the peak device memory of the process (NVML: CUDA context
+        included), the reconstruction time, and the status. A run that ran out of memory needed
+        more than the memory free on the GPU when it started: the table gives that lower bound.
+        """
+        import pandas as pd
+
+        if "gpu_process_peak_gb" not in df.columns:
+            return None
+        rows = []
+        for (method, num_views), group in df.groupby(["method_label", "num_views"]):
+            ok = group[group["status"] == "ok"]
+            oom = group[group["status"] == "oom"]
+            row = {
+                "method_label": method,
+                "num_views": int(num_views),
+                "runs": len(group),
+                "ok": len(ok),
+                "oom": len(oom),
+                "other_failures": len(group) - len(ok) - len(oom),
+                "gpu_model_memory_gb": group.get(
+                    "gpu_model_memory_gb", pd.Series(dtype=float)
+                ).max(),
+                "gpu_process_peak_gb": ok["gpu_process_peak_gb"].max() if len(ok) else None,
+                "gpu_peak_reserved_gb": (
+                    ok["gpu_peak_reserved_gb"].max()
+                    if len(ok) and "gpu_peak_reserved_gb" in ok
+                    else None
+                ),
+                "needs_more_than_gb": (
+                    oom["gpu_free_memory_at_start_gb"].min()
+                    if len(oom) and "gpu_free_memory_at_start_gb" in oom
+                    else None
+                ),
+                "reconstruction_time_s": ok["reconstruction_time_s"].median() if len(ok) else None,
+            }
+            if row["oom"]:
+                row["fits"] = "no (out of memory)"
+            elif row["other_failures"]:
+                row["fits"] = "failed" if not row["ok"] else "partly failed"
+            else:
+                row["fits"] = "yes"
+            rows.append(row)
+        gpu = pd.DataFrame(rows).sort_values(["method_label", "num_views"])
+        gpu.to_csv(
+            os.path.join(self.output_path, "report_gpu.csv"), index=False, float_format="%.3f"
+        )
+
+        # the largest number of views each method ran with, on every dataset and frame set
+        fits = gpu[gpu["fits"] == "yes"].groupby("method_label")["num_views"].max()
+        header = self._gpu_header(df)
+        with open(os.path.join(self.output_path, "report_gpu.md"), "w", encoding="utf-8") as f:
+            f.write(header + "\n\n")
+            f.write(gpu.to_markdown(index=False, floatfmt=".2f"))
+            f.write("\n\nLargest number of views that ran on this GPU:\n\n")
+            f.write(fits.rename("max_num_views").to_frame().to_markdown(floatfmt=".0f"))
+            f.write("\n")
+        self._plot_gpu_memory(df, header)
+        return gpu
+
+    @staticmethod
+    def _gpu_header(df):
+        def first(column):
+            values = df[column].dropna() if column in df.columns else []
+            return values.iloc[0] if len(values) else None
+
+        def median(column):
+            values = df[column].dropna() if column in df.columns else []
+            return float(values.median()) if len(values) else float("nan")
+
+        return (
+            f"GPU: {first('gpu_name')} (compute capability {first('gpu_compute_capability')}), "
+            f"{median('gpu_total_memory_gb'):.2f} GB, of which {median('gpu_free_memory_at_start_gb'):.2f} GB "
+            f"free at the start of a run (median); torch {first('torch_version')}, "
+            f"CUDA {first('cuda_version')}"
+        )
+
+    def _plot_gpu_memory(self, df, header):
+        """Peak process memory against the number of views, one line per method; the runs out
+        of memory are crosses at the free memory, the memory they needed more than."""
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(7.5, 4.5))
+        for k, (method, group) in enumerate(df.groupby("method_label")):
+            color = f"C{k % 10}"
+            ok = group[group["status"] == "ok"].groupby("num_views")["gpu_process_peak_gb"].max()
+            if len(ok):
+                ax.plot(ok.index, ok.values, marker="o", color=color, label=method)
+            oom = group[group["status"] == "oom"]
+            if len(oom) and "gpu_free_memory_at_start_gb" in oom:
+                bound = oom.groupby("num_views")["gpu_free_memory_at_start_gb"].min()
+                ax.scatter(
+                    bound.index,
+                    bound.values,
+                    marker="x",
+                    s=60,
+                    color=color,
+                    label=None if len(ok) else method,
+                )
+        if (
+            "gpu_free_memory_at_start_gb" in df.columns
+            and df["gpu_free_memory_at_start_gb"].notna().any()
+        ):
+            ax.axhline(
+                df["gpu_free_memory_at_start_gb"].median(),
+                color="gray",
+                ls="--",
+                lw=1,
+                label="free at start",
+            )
+        if "gpu_total_memory_gb" in df.columns and df["gpu_total_memory_gb"].notna().any():
+            ax.axhline(
+                df["gpu_total_memory_gb"].median(), color="black", ls=":", lw=1, label="GPU memory"
+            )
+        ax.set_xlabel("number of views")
+        ax.set_ylabel("peak GPU memory of the process [GB]")
+        ax.set_title(header, fontsize=7)
+        ax.grid(alpha=0.3)
+        ax.legend(fontsize=7, ncol=2)
+        fig.tight_layout()
+        plot_dir = os.path.join(self.output_path, "plots")
+        os.makedirs(plot_dir, exist_ok=True)
+        fig.savefig(os.path.join(plot_dir, "gpu_memory.png"), dpi=120)
+        fig.savefig(os.path.join(plot_dir, "gpu_memory.pdf"))
+        plt.close(fig)
 
     def create_plots(self, df):
         """For each dataset and frame-set family (same start and stride), each metric against

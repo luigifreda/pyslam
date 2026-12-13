@@ -94,3 +94,74 @@ def invert_se3(T: torch.Tensor) -> torch.Tensor:
     Tin[..., :3, :3] = Rt
     Tin[..., :3, 3] = t_inv
     return Tin
+
+
+# Precision modes of a model run (see resolve_inference_precision)
+kInferencePrecisions = ("amp", "fp32", "bf16", "fp16")
+
+
+def resolve_inference_precision(precision: str, device) -> tuple:
+    """
+    (weights dtype, autocast dtype or None) of a precision mode on a device:
+      amp:  fp32 weights, autocast in bf16 (CUDA compute capability >= 8, else fp16); parts of a
+            model that disable autocast run in fp32. On CPU: plain fp32.
+      fp32: fp32 weights, no autocast.
+      bf16, fp16: weights and inputs cast to that dtype, no autocast: the whole model runs in half
+            precision, including the parts that disable autocast. About half the weight memory and
+            the activation memory of amp, at a cost in numerical precision.
+    bf16 needs compute capability >= 8 on CUDA; fp16 needs CUDA.
+    """
+    if precision not in kInferencePrecisions:
+        raise ValueError(f"precision must be one of {kInferencePrecisions}, got {precision!r}")
+    device = torch.device(device)
+    is_cuda = device.type == "cuda"
+    major = torch.cuda.get_device_capability(device)[0] if is_cuda else None
+    if precision == "fp32" or (precision == "amp" and not is_cuda):
+        return torch.float32, None
+    if precision == "amp":
+        return torch.float32, torch.bfloat16 if major >= 8 else torch.float16
+    if precision == "bf16":
+        if is_cuda and major < 8:
+            raise ValueError(
+                f"bf16 needs CUDA compute capability >= 8 (this GPU: {major}.x): use fp16 or amp"
+            )
+        return torch.bfloat16, None
+    if not is_cuda:
+        raise ValueError("fp16 needs CUDA: use bf16 or fp32 on CPU")
+    return torch.float16, None
+
+
+def floating_tensors_to(data, dtype=torch.float32):
+    """Recursively cast the floating-point tensors of a (nested) dict/list/tuple to dtype."""
+    if isinstance(data, torch.Tensor):
+        return data.to(dtype) if data.is_floating_point() and data.dtype != dtype else data
+    if isinstance(data, dict):
+        return {k: floating_tensors_to(v, dtype) for k, v in data.items()}
+    if isinstance(data, list):
+        return [floating_tensors_to(v, dtype) for v in data]
+    if isinstance(data, tuple):
+        return tuple(floating_tensors_to(v, dtype) for v in data)
+    return data
+
+
+def keep_dtype_of_positional_embeddings(model: torch.nn.Module) -> int:
+    """
+    VGGT's DPT heads add a positional embedding computed in fp32/fp64 (_apply_pos_embed), which
+    promotes half-precision features to fp32 before the next half-precision convolution. Wrap that
+    method, on each module of the model that has it, so that its output keeps the dtype of its
+    input. Returns the number of modules wrapped. Only for models whose weights are cast to half
+    precision (see resolve_inference_precision).
+    """
+    count = 0
+    for module in model.modules():
+        apply_pos_embed = getattr(module, "_apply_pos_embed", None)
+        if apply_pos_embed is None or getattr(apply_pos_embed, "_keeps_dtype", False):
+            continue
+
+        def wrapped(x, *args, _orig=apply_pos_embed, **kwargs):
+            return _orig(x, *args, **kwargs).to(x.dtype)
+
+        wrapped._keeps_dtype = True
+        module._apply_pos_embed = wrapped
+        count += 1
+    return count

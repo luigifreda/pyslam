@@ -33,7 +33,9 @@ Evaluation of one scene_from_views method on one set of frames of a dataset with
 import argparse
 import json
 import os
+import re
 import sys
+import threading
 import time
 import traceback
 from dataclasses import dataclass
@@ -72,8 +74,110 @@ class EvaluationFrames:
     K: np.ndarray  # (3, 3) intrinsics of the (undistorted) images
 
 
-def select_frame_ids(start_frame_id, num_frames, stride):
-    return [int(start_frame_id) + k * int(stride) for k in range(int(num_frames))]
+def select_frame_ids(start_frame_id, num_frames, stride=None, end_frame_id=None):
+    """num_frames frame ids from start_frame_id: every stride frames, or, with end_frame_id
+    instead of stride, spread evenly over [start_frame_id, end_frame_id] (the same part of the
+    sequence whatever num_frames, so that only the density of the views changes)."""
+    if (stride is None) == (end_frame_id is None):
+        raise ValueError("give either stride or end_frame_id")
+    num_frames = int(num_frames)
+    if stride is not None:
+        return [int(start_frame_id) + k * int(stride) for k in range(num_frames)]
+    ids = np.round(np.linspace(int(start_frame_id), int(end_frame_id), num_frames)).astype(int)
+    if len(np.unique(ids)) != num_frames:
+        raise ValueError(f"{num_frames} frames do not fit in [{start_frame_id}, {end_frame_id}]")
+    return [int(i) for i in ids]
+
+
+class GpuMemoryMonitor:
+    """
+    Device memory measured by the driver (NVML), sampled in a background thread: the memory of
+    this process (CUDA context, PyTorch's cached blocks, and what other libraries allocate outside
+    PyTorch), and the memory used on the device by all processes. PyTorch's own counters
+    (max_memory_allocated/reserved) miss the CUDA context and the non-PyTorch allocations, which
+    count too when a model must fit on a given GPU.
+    The device is the first visible one (CUDA_VISIBLE_DEVICES, if it gives a single index).
+    """
+
+    def __init__(self, period_s: float = 0.02):
+        import pynvml
+
+        self._nvml = pynvml
+        pynvml.nvmlInit()
+        visible = os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",")[0].strip()
+        index = int(visible) if visible.isdigit() else 0
+        self._handle = pynvml.nvmlDeviceGetHandleByIndex(index)
+        self._pid = os.getpid()
+        self._period_s = period_s
+        info = pynvml.nvmlDeviceGetMemoryInfo(self._handle)
+        self.total_bytes = int(info.total)
+        self.used_at_start_bytes = int(info.used)  # by the other processes (before our context)
+        self.process_peak_bytes = 0
+        self.device_peak_bytes = int(info.used)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def _process_bytes(self) -> int:
+        procs = self._nvml.nvmlDeviceGetComputeRunningProcesses(self._handle)
+        return sum(int(p.usedGpuMemory or 0) for p in procs if p.pid == self._pid)
+
+    def _sample(self):
+        try:
+            self.process_peak_bytes = max(self.process_peak_bytes, self._process_bytes())
+            used = int(self._nvml.nvmlDeviceGetMemoryInfo(self._handle).used)
+            self.device_peak_bytes = max(self.device_peak_bytes, used)
+        except self._nvml.NVMLError:
+            pass
+
+    def _run(self):
+        while not self._stop.wait(self._period_s):
+            self._sample()
+
+    def stop(self) -> dict:
+        """Stop sampling; the measurements in GB. If the process memory is not reported (some
+        drivers do not), it is estimated from the device memory over the start level."""
+        self._stop.set()
+        self._thread.join()
+        self._sample()
+        process_peak = self.process_peak_bytes
+        estimated = process_peak == 0
+        if estimated:
+            process_peak = max(0, self.device_peak_bytes - self.used_at_start_bytes)
+        try:
+            self._nvml.nvmlShutdown()
+        except self._nvml.NVMLError:
+            pass
+        gb = 1024.0**3
+        return {
+            "gpu_total_memory_gb": self.total_bytes / gb,
+            "gpu_used_by_others_at_start_gb": self.used_at_start_bytes / gb,
+            "gpu_free_memory_at_start_gb": (self.total_bytes - self.used_at_start_bytes) / gb,
+            "gpu_process_peak_gb": process_peak / gb,
+            "gpu_process_peak_estimated": estimated,
+        }
+
+
+def _gpu_description() -> dict:
+    """Name, compute capability and software versions of the first visible GPU."""
+    import torch
+
+    props = torch.cuda.get_device_properties(0)
+    return {
+        "gpu_name": props.name,
+        "gpu_compute_capability": f"{props.major}.{props.minor}",
+        "torch_version": torch.__version__,
+        "cuda_version": torch.version.cuda,
+    }
+
+
+def _oom_requested_gb(message: str) -> Optional[float]:
+    """The size of the allocation that failed, from a PyTorch out-of-memory message."""
+    m = re.search(r"Tried to allocate ([0-9.]+) (B|KiB|MiB|GiB|TiB)", message)
+    if m is None:
+        return None
+    scale = {"B": 1024.0**-3, "KiB": 1024.0**-2, "MiB": 1024.0**-1, "GiB": 1.0, "TiB": 1024.0}
+    return float(m.group(1)) * scale[m.group(2)]
 
 
 def make_dataset_config(dataset_settings: dict):
@@ -379,6 +483,7 @@ def run_job(job: dict) -> dict:
     record = {k: job.get(k) for k in ("dataset", "frame_set", "method", "method_label", "mode")}
     record["frame_ids"] = job["frame_ids"]
     record["status"] = "failed"
+    monitor = None
     try:
         config = make_dataset_config(job["dataset_settings"])  # sets the lib paths first
         params = dict(kDefaultMetricParams)
@@ -398,6 +503,11 @@ def run_job(job: dict) -> dict:
         from pyslam.scene_from_views import SceneFromViewsType, scene_from_views_factory
 
         if torch.cuda.is_available():
+            try:  # started before the CUDA context, to see what the other processes use
+                monitor = GpuMemoryMonitor()
+            except Exception as e:  # no pynvml or no NVML: PyTorch's counters only
+                print(f"GPU memory monitor not available: {e}")
+            record.update(_gpu_description())
             torch.cuda.reset_peak_memory_stats()
         t0 = time.perf_counter()
         reconstructor = scene_from_views_factory(
@@ -405,6 +515,9 @@ def run_job(job: dict) -> dict:
             **(job.get("factory_kwargs") or {}),
         )
         record["model_load_time_s"] = time.perf_counter() - t0
+        if torch.cuda.is_available():
+            # mostly the weights (plus what a model keeps on the GPU between calls)
+            record["gpu_model_memory_gb"] = torch.cuda.memory_allocated() / 1024**3
         metrics = evaluate_scene_from_views(
             reconstructor,
             frames,
@@ -416,14 +529,21 @@ def run_job(job: dict) -> dict:
             output_dir=output_dir,
         )
         record.update(metrics)
-        if torch.cuda.is_available():
-            record["gpu_peak_memory_gb"] = torch.cuda.max_memory_allocated() / 1024**3
         record["status"] = "ok"
     except Exception as e:
         is_oom = "out of memory" in str(e).lower() or type(e).__name__ == "OutOfMemoryError"
         record["status"] = "oom" if is_oom else "failed"
         record["error"] = f"{type(e).__name__}: {e}"
+        if is_oom:
+            record["gpu_oom_requested_gb"] = _oom_requested_gb(str(e))
         traceback.print_exc()
+    # the peaks, also of the failed jobs: those of an out-of-memory job are lower bounds
+    if "torch" in sys.modules and sys.modules["torch"].cuda.is_available():
+        torch = sys.modules["torch"]
+        record["gpu_peak_memory_gb"] = torch.cuda.max_memory_allocated() / 1024**3
+        record["gpu_peak_reserved_gb"] = torch.cuda.max_memory_reserved() / 1024**3
+    if monitor is not None:
+        record.update(monitor.stop())
     with open(os.path.join(output_dir, "metrics.json"), "w", encoding="utf-8") as f:
         json.dump(record, f, indent=4)
     return record

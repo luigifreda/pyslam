@@ -142,6 +142,66 @@ class ImageUndistorterTest(unittest.TestCase):
         self.assertFalse(any(camera.D))
         self.assertEqual((camera.u_min, camera.u_max, camera.v_min, camera.v_max), (0.0, 64.0, 0.0, 48.0))
 
+    def test_distortion_model_rebuilds_a_distorted_mono_or_rgbd_pinhole_as_radtan8(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        from pyslam.io.dataset_types import SensorType
+
+        built = object()
+        for sensor in (SensorType.MONOCULAR, SensorType.RGBD):
+            config = SimpleNamespace(cam_settings={"Camera.k1": 0.2})
+            with mock.patch.object(main_slam_direct, "camera_from_config", return_value=built) as factory:
+                camera = main_slam_direct.distortion_model_camera(self.camera(), config, sensor)
+            self.assertIs(camera, built)
+            factory.assert_called_once_with(config)
+            # Set in the config, so loop closing and relocalization see the same model.
+            self.assertEqual(config.cam_settings["Camera.type"], "pinhole_radtan8")
+            # The raw-pixel camera then needs no remap.
+            self.assertIsNone(main_slam_direct.ImageUndistorter.for_camera(
+                self.camera(raw=True), sensor))
+
+    def test_distortion_model_keeps_other_cameras(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        from pyslam.io.dataset_types import SensorType
+
+        cases = ((self.camera(False), SensorType.RGBD),            # undistorted pinhole
+                 (self.camera(True, raw=True), SensorType.RGBD),   # already a raw-pixel model
+                 (self.camera(), SensorType.STEREO))               # stereo must be rectified
+        for camera, sensor in cases:
+            config = SimpleNamespace(cam_settings={})
+            with mock.patch.object(main_slam_direct, "camera_from_config") as factory:
+                self.assertIs(main_slam_direct.distortion_model_camera(camera, config, sensor), camera)
+            factory.assert_not_called()
+            self.assertNotIn("Camera.type", config.cam_settings)
+
+    def test_tum1_radtan8_camera_matches_opencv_distortion(self):
+        """A real 5-coefficient calibration: same projection as cv2, every pixel unprojects."""
+        import cv2
+        import numpy as np
+        from pyslam.slam import camera_from_config
+
+        settings = {"Camera.type": "pinhole_radtan8", "Camera.width": 640, "Camera.height": 480,
+                    "Camera.fx": 517.306408, "Camera.fy": 516.469215, "Camera.cx": 318.643040,
+                    "Camera.cy": 255.313989, "Camera.k1": 0.262383, "Camera.k2": -0.953104,
+                    "Camera.p1": -0.005358, "Camera.p2": 0.002628, "Camera.k3": 1.163314,
+                    "Camera.fps": 30.0}
+        camera = camera_from_config({"cam_settings": settings, "dataset_settings": {"sensor_type": "mono"}})
+        self.assertTrue(camera.projects_raw_keypoints())
+        K = np.array([[settings["Camera.fx"], 0, settings["Camera.cx"]],
+                      [0, settings["Camera.fy"], settings["Camera.cy"]], [0, 0, 1]])
+        D = np.array([settings[k] for k in ("Camera.k1", "Camera.k2", "Camera.p1", "Camera.p2", "Camera.k3")])
+        u, v = np.meshgrid(np.arange(0, 640, 4.0), np.arange(0, 480, 4.0))
+        uv = np.stack([u.ravel(), v.ravel()], 1)
+        criteria = (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 100, 1e-14)
+        xy = cv2.undistortPointsIter(uv.reshape(-1, 1, 2), K, D, None, None, criteria).reshape(-1, 2)
+        points = np.c_[xy, np.ones(len(xy))]
+        projected, _ = camera.project(points)
+        self.assertLess(np.abs(np.asarray(projected) - uv).max(), 1e-6)
+        unprojected = np.asarray(camera.unproject_points(uv))
+        self.assertTrue(np.isfinite(unprojected).all())
+        self.assertLess(np.abs(unprojected - xy).max(), 1e-8)
+
     def test_images_match_opencv_and_depth_is_never_blended(self):
         import cv2
         import numpy as np

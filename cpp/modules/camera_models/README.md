@@ -157,7 +157,7 @@ $$
 \mathbf{p} = \mathbf{K} \begin{bmatrix} x'' \\ y'' \\ 1 \end{bmatrix}.
 $$
 
-This projection agrees with `cv2.projectPoints`. The point is valid when \(z_c > 0\) and the distortion is finite. Unprojection returns the normalized coordinates \(\mathbf{x}\) on the plane \(z_c = 1\).
+This projection agrees with `cv2.projectPoints`. The point is valid when \(z_c > 0\) and the distortion is finite. Unprojection returns the normalized coordinates \(\mathbf{x}\) on the plane \(z_c = 1\). It inverts the distortion with Newton's method (at most 20 steps from \((m_x, m_y)\)), stopping on the same residual tolerance that accepts the root, \(64\,\epsilon \max(1, |m_x|, |m_y|)\) per coordinate, as the Kannala–Brandt unprojection does. A 5-coefficient OpenCV pinhole calibration is this model with \(k_4 = k_5 = k_6 = 0\).
 
 ### Double sphere
 
@@ -306,7 +306,7 @@ In Python, `pyslam.slam.camera.camera_from_json(payload)` selects the serialized
 
 ## Tests
 
-`cpp/core/slam/tests_cpp/test_camera_model_math.cpp` compares the analytic Jacobians with finite differences. `test_camera_models.cpp` checks round trips, undistortion, visibility, the bearing-to-plane pixel distance, and rig triangulation. The rig test includes a ray at more than 90 degrees. `test_camera_edges_g2o.cpp` checks that a pinhole edge agrees with the native g2o edge. It also checks the Kannala–Brandt edge Jacobians against finite differences. `test_camera_factors_gtsam.cpp` does the same checks for the gtsam factors. The two files are separate. Neither file includes both libraries.
+`cpp/core/slam/tests_cpp/test_camera_model_math.cpp` compares the analytic Jacobians with finite differences. It also unprojects every pixel of a TUM fr1 calibration (strong 5-coefficient distortion) with the rational model and checks the round trip. `test_camera_models.cpp` checks round trips, undistortion, visibility, the bearing-to-plane pixel distance, and rig triangulation. The rig test includes a ray at more than 90 degrees. `test_camera_edges_g2o.cpp` checks that a pinhole edge agrees with the native g2o edge. It also checks the Kannala–Brandt edge Jacobians against finite differences. `test_camera_factors_gtsam.cpp` does the same checks for the gtsam factors. The two files are separate. Neither file includes both libraries.
 
 `cpp/core/slam/tests_py/test_camera_models.py` checks the Python bindings, the OpenCV projection, and the calibrations in `settings/`. If a settings file omits the camera type, the camera must stay a linear pinhole. This rule applies when the distortion coefficients are not zero. The test also times pinhole batch projection against the Numba path. It compares a pinhole bundle adjustment with `EdgeSE3ProjectXYZ`. It checks `search_stereo_rig` on a synthetic KB4 rig. The rig has true matches and depths, off-curve distractors, and distractors beyond infinite depth. It also has an octave gap, ambiguous duplicates, and a one-to-one result. The test checks the Python bearing epipolar mask.
 

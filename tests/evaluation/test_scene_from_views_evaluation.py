@@ -31,10 +31,13 @@ pytest.importorskip("trimesh")
 pytest.importorskip("torch")
 
 from pyslam.evaluation.scene_from_views.scene_from_views_evaluation_manager import (  # noqa: E402
+    SceneFromViewsEvaluationManager,
+    _frame_set_label,
     expand_frame_sets,
 )
 from pyslam.evaluation.scene_from_views.scene_from_views_evaluator import (  # noqa: E402
     EvaluationFrames,
+    _oom_requested_gb,
     evaluate_scene_from_views,
     select_frame_ids,
 )
@@ -56,6 +59,10 @@ from pyslam.utilities.evaluation_pointcloud import (  # noqa: E402
     crop_to_bounds,
     point_cloud_metrics,
     transform_points,
+)
+from pyslam.utilities.torch import (  # noqa: E402
+    floating_tensors_to,
+    resolve_inference_precision,
 )
 
 H, W, F = 12, 16, 10.0
@@ -232,6 +239,112 @@ def test_frame_sets():
         (100, 2),
         (100, 4),
     ]
+
+
+def test_frame_sets_spread_evenly_up_to_an_end_frame():
+    assert select_frame_ids(30, 5, end_frame_id=70) == [30, 40, 50, 60, 70]
+    assert select_frame_ids(0, 3, end_frame_id=7) == [0, 4, 7]  # rounded
+    with pytest.raises(ValueError):
+        select_frame_ids(0, 5, end_frame_id=2)  # more frames than the range holds
+    with pytest.raises(ValueError):
+        select_frame_ids(0, 5, stride=1, end_frame_id=10)  # one of the two only
+    frame_sets = expand_frame_sets(
+        [{"start_frame_id": 30, "num_frames": [8, 16], "end_frame_id": 560}]
+    )
+    assert frame_sets == [
+        {"start_frame_id": 30, "num_frames": 8, "end_frame_id": 560},
+        {"start_frame_id": 30, "num_frames": 16, "end_frame_id": 560},
+    ]
+    assert _frame_set_label(frame_sets[0]) == "start30_n8_end560"
+    assert _frame_set_label({"start_frame_id": 0, "num_frames": 4, "stride": 10}) == (
+        "start0_n4_stride10"
+    )
+    assert select_frame_ids(**frame_sets[1])[-1] == 560
+
+
+# ---------------------------------------------------------------------------
+# precision modes and GPU memory report
+# ---------------------------------------------------------------------------
+
+
+def test_inference_precision_modes_on_cpu():
+    import torch
+
+    assert resolve_inference_precision("amp", "cpu") == (torch.float32, None)
+    assert resolve_inference_precision("fp32", "cpu") == (torch.float32, None)
+    assert resolve_inference_precision("bf16", "cpu") == (torch.bfloat16, None)
+    with pytest.raises(ValueError):
+        resolve_inference_precision("fp16", "cpu")
+    with pytest.raises(ValueError):
+        resolve_inference_precision("int8", "cpu")
+
+
+def test_floating_tensors_to_casts_nested_floating_tensors_only():
+    import torch
+
+    data = {
+        "a": torch.ones(2, dtype=torch.bfloat16),
+        "b": [torch.zeros(1, dtype=torch.float16), (torch.arange(3),)],
+        "c": "text",
+    }
+    out = floating_tensors_to(data, torch.float32)
+    assert out["a"].dtype == torch.float32 and out["b"][0].dtype == torch.float32
+    assert out["b"][1][0].dtype == torch.int64 and out["c"] == "text"
+
+
+def test_oom_requested_size():
+    msg = "CUDA out of memory. Tried to allocate 1.50 GiB. GPU 0 has a total capacity of 11.6 GiB"
+    assert _oom_requested_gb(msg) == pytest.approx(1.5)
+    assert _oom_requested_gb("Tried to allocate 512.00 MiB") == pytest.approx(0.5)
+    assert _oom_requested_gb("some other error") is None
+
+
+def test_gpu_report(tmp_path):
+    import json
+
+    def record(method, n, status, peak=None, dataset="d"):
+        r = {
+            "dataset": dataset,
+            "frame_set": f"start0_n{n}_end100",
+            "method": method,
+            "method_label": method,
+            "frame_ids": list(range(n)),
+            "status": status,
+            "gpu_name": "Test GPU",
+            "gpu_compute_capability": "8.6",
+            "gpu_total_memory_gb": 12.0,
+            "gpu_free_memory_at_start_gb": 9.5,
+            "gpu_model_memory_gb": 2.0,
+            "reconstruction_time_s": 1.0,
+        }
+        if peak is not None:
+            r.update(gpu_process_peak_gb=peak, gpu_peak_reserved_gb=peak - 0.5)
+        return r
+
+    records = [
+        record("A", 8, "ok", 4.0),
+        record("A", 8, "ok", 4.5, dataset="e"),
+        record("A", 16, "ok", 7.0),
+        record("A", 32, "oom", 9.0),
+        record("B", 8, "oom", 9.4),
+    ]
+    for k, r in enumerate(records):
+        folder = tmp_path / f"job{k}"
+        folder.mkdir()
+        (folder / "metrics.json").write_text(json.dumps(r))
+    manager = SceneFromViewsEvaluationManager.__new__(SceneFromViewsEvaluationManager)
+    manager.output_path = str(tmp_path)
+    gpu = manager.create_gpu_report(manager.collect_metrics()).set_index(
+        ["method_label", "num_views"]
+    )
+    assert gpu.loc[("A", 8), "gpu_process_peak_gb"] == pytest.approx(4.5)  # worst over the runs
+    assert gpu.loc[("A", 8), "ok"] == 2 and gpu.loc[("A", 8), "fits"] == "yes"
+    assert gpu.loc[("A", 32), "fits"] == "no (out of memory)"
+    assert gpu.loc[("A", 32), "needs_more_than_gb"] == pytest.approx(9.5)
+    assert gpu.loc[("B", 8), "fits"] == "no (out of memory)"
+    report = (tmp_path / "report_gpu.md").read_text()
+    assert "Test GPU" in report and "max_num_views" in report
+    assert (tmp_path / "plots" / "gpu_memory.png").exists()
 
 
 # ---------------------------------------------------------------------------

@@ -888,8 +888,37 @@ class IclNuimGroundTruth(GroundTruth):
         return timestamp, x, y, z, qx, qy, qz, qw, abs_scale
 
 
+def read_euroc_T_BS(sensor_yaml_path):
+    """The 4x4 sensor-to-body transform T_BS of a EuRoC sensor.yaml (e.g. mav0/cam0/sensor.yaml)."""
+    import yaml
+
+    with open(sensor_yaml_path, "r") as f:
+        sensor = yaml.safe_load(f)
+    T_BS = np.asarray(sensor["T_BS"]["data"], dtype=np.float64).reshape(4, 4)
+    if not np.isfinite(T_BS).all() or not np.allclose(T_BS[3], [0.0, 0.0, 0.0, 1.0]):
+        raise ValueError(f"invalid T_BS in {sensor_yaml_path}")
+    return T_BS
+
+
+def body_to_sensor_poses(rows, T_BS):
+    """Convert ground-truth rows (timestamp, x, y, z, qx, qy, qz, qw) of the body pose T_WB into
+    rows of the sensor pose T_WS = T_WB @ T_BS."""
+    out = np.empty((len(rows), 8), dtype=np.float64)
+    for i, row in enumerate(rows):
+        values = [float(v) for v in row[:8]]
+        T_WS = xyzq2Tmat(*values[1:8]) @ T_BS
+        out[i, 0] = values[0]
+        out[i, 1:4] = T_WS[:3, 3]
+        out[i, 4:8] = rotmat2qvec(T_WS[:3, :3])  # qx, qy, qz, qw
+    return out
+
+
 class EurocGroundTruth(GroundTruth):
     kReadTumConversion = False
+    # The EuRoC ground truth (state_groundtruth_estimate0) is the pose of the body (IMU) frame.
+    # When True, it is converted to the pose of the left camera cam0 (the frame of the images and of
+    # the estimated trajectories) with T_BS of mav0/cam0/sensor.yaml.
+    kConvertToCameraFrame = True
 
     def __init__(self, path, name, associations=None, start_frame_id=0, type=GroundTruthType.EUROC):
         super().__init__(path, name, associations, start_frame_id, type)
@@ -929,6 +958,16 @@ class EurocGroundTruth(GroundTruth):
             sys.exit(
                 f"ERROR while reading groundtruth file {self.filename}: please, check how you deployed the files and if the code is consistent with this!"
             )
+
+        self.T_body_camera = np.eye(4)
+        if EurocGroundTruth.kConvertToCameraFrame:
+            cam0_sensor_path = path + "/" + name + "/mav0/cam0/sensor.yaml"
+            if not os.path.isfile(cam0_sensor_path):
+                error_message = f"ERROR: {cam0_sensor_path} not found: it is needed to convert the Euroc groundtruth from the body frame to the camera frame"
+                Printer.red(error_message)
+                sys.exit(error_message)
+            self.T_body_camera = read_euroc_T_BS(cam0_sensor_path)
+            self.data = np.ascontiguousarray(body_to_sensor_poses(self.data, self.T_body_camera))
 
         self.image_left_csv_path = path + "/" + name + "/mav0/cam0/data.csv"
         self.image_data = self.read_image_data(self.image_left_csv_path)

@@ -354,8 +354,12 @@ inline bool unproject_pinhole_radtan8_bearing(Scalar fx, Scalar fy, Scalar cx, S
     Scalar xp = x0;
     Scalar yp = y0;
     Mat22<Scalar> Jdist = Mat22<Scalar>::Identity();
+    // Stop on the same tolerance the result is accepted with (as KB4 does). A looser stop
+    // rejected converged roots whose last residual fell between the two thresholds.
+    const Scalar tolerance = Scalar(64) * std::numeric_limits<Scalar>::epsilon() *
+                             std::max(Scalar(1), std::max(std::abs(x0), std::abs(y0)));
     bool ok = true;
-    for (int iter = 0; iter < 8; ++iter) {
+    for (int iter = 0; iter < 20; ++iter) {
         Scalar xpp = Scalar(0);
         Scalar ypp = Scalar(0);
         ok = distort_radtan8(xp, yp, k1, k2, p1, p2, k3, k4, k5, k6, xpp, ypp, &Jdist);
@@ -363,7 +367,7 @@ inline bool unproject_pinhole_radtan8_bearing(Scalar fx, Scalar fy, Scalar cx, S
             break;
         }
         const Vec2<Scalar> residual(xpp - x0, ypp - y0);
-        if (residual.norm() < Scalar(1e-12)) {
+        if (std::abs(residual[0]) <= tolerance && std::abs(residual[1]) <= tolerance) {
             break;
         }
         const Scalar det = Jdist.determinant();
@@ -379,8 +383,6 @@ inline bool unproject_pinhole_radtan8_bearing(Scalar fx, Scalar fy, Scalar cx, S
     Scalar final_x, final_y;
     ok = ok && distort_radtan8(xp, yp, k1, k2, p1, p2, k3, k4, k5, k6,
                                final_x, final_y, &Jdist);
-    const Scalar tolerance = Scalar(64) * std::numeric_limits<Scalar>::epsilon() *
-                             std::max(Scalar(1), std::max(std::abs(x0), std::abs(y0)));
     ok = ok && std::abs(final_x - x0) <= tolerance && std::abs(final_y - y0) <= tolerance;
     bearing << xp, yp, Scalar(1);
     if (J_bearing_uv) {

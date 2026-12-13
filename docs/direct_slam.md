@@ -40,7 +40,7 @@ Activate the pySLAM environment and build the C++ core from the repository root:
 python main_slam_direct.py -c config.yaml
 ```
 
-In `config.yaml`, select a stereo or RGBD dataset and the corresponding camera settings. A monocular dataset is accepted only when the resolved mode is `semi_direct`, including when `DIRECT_SLAM.monocular.mode` selects it and the stereo mode stays `hybrid`. The intrinsics, image dimensions, stereo baseline or RGBD depth factor must match the actual images. The settings files [`KITTI00-02.yaml`](../settings/KITTI00-02.yaml), [`TUM3.yaml`](../settings/TUM3.yaml), and [`TUM_VI.yaml`](../settings/TUM_VI.yaml) contain `DIRECT_SLAM.*` examples. The runner requires `Parameters.USE_CPP_CORE` to be enabled. All three modes accept an undistorted pinhole or a raw-pixel camera. A distorted pinhole with monocular or RGBD input is undistorted by the runner (images remapped to the same intrinsics, depth with nearest neighbor). Native TUM-VI uses `sensor_type: stereo` and `stereo_mode: native`; the images are not remapped. Rectified TUM-VI remains an undistorted pinhole.
+In `config.yaml`, select a stereo or RGBD dataset and the corresponding camera settings. A monocular dataset is accepted only when the resolved mode is `semi_direct`, including when `DIRECT_SLAM.monocular.mode` selects it and the stereo mode stays `hybrid`. The intrinsics, image dimensions, stereo baseline or RGBD depth factor must match the actual images. The settings files [`KITTI00-02.yaml`](../settings/KITTI00-02.yaml), [`TUM3.yaml`](../settings/TUM3.yaml), and [`TUM_VI.yaml`](../settings/TUM_VI.yaml) contain `DIRECT_SLAM.*` examples. The runner requires `Parameters.USE_CPP_CORE` to be enabled. All three modes accept an undistorted pinhole or a raw-pixel camera. A distorted pinhole with monocular or RGBD input is remapped by default, or tracked on its raw images with `--distortion model`; see [Distorted pinhole cameras](#distorted-pinhole-cameras). Native TUM-VI uses `sensor_type: stereo` and `stereo_mode: native`; the images are not remapped. Rectified TUM-VI remains an undistorted pinhole.
 
 ```bash
 # Fast headless smoke test using the mode in the camera settings.
@@ -65,6 +65,30 @@ python main_slam_direct.py -c config.yaml --headless --trajectory-file /tmp/dire
 | `--no-local-ba`                         | Disable automatic BA and periodic BA-driven keyframes; manual local BA remains available in interactive mode. |
 | `--no-loop-closing`                     | Do not start the loop-closing thread. `FeatureTrackerConfig` and `LoopDetectionConfig` otherwise select its local and global features, as in `main_slam.py`. A Lucas-Kanade tracker is rejected because loop detection needs descriptors. |
 | `--trajectory-file PATH`                | Export accepted poses after all local and loop corrections, in KITTI format.                                  |
+| `--distortion remap` or `model`         | How a distorted monocular/RGBD pinhole is handled: `remap` (default) undistorts the images, `model` tracks the raw images with the equivalent `pinhole_radtan8` camera. No effect on other cameras. |
+
+### Distorted pinhole cameras
+
+The native frontend tracks on raw pixels and models distortion only through raw-pixel cameras (`kannala_brandt4`, `pinhole_radtan8`, `double_sphere`). A settings file without `Camera.type` gives a linear pinhole: `Camera.k1` … `Camera.k3` are used by `main_slam.py` to undistort keypoints, and the native frontend rejects such a camera when its distortion is not zero. For monocular or RGBD input the runner handles it in one of two ways:
+
+- `--distortion remap` (default): each image is remapped once per frame to an undistorted pinhole with the same intrinsics (`cv2.initUndistortRectifyMap` and `cv2.remap`; bilinear for color, nearest neighbor for depth, so depths are never blended across object boundaries). The camera is switched to zero distortion, so tracking, local BA and loop closing all see an undistorted pinhole.
+- `--distortion model`: OpenCV's pinhole distortion `[k1, k2, p1, p2, k3]` is the rational model with `k4 = k5 = k6 = 0`, so the runner rebuilds the same calibration as a `PinholeRadtan8Camera` and sets `Camera.type: pinhole_radtan8` in the loaded configuration. Nothing is remapped: Lucas–Kanade, the photometric warp (with the distortion Jacobian), depth lifting and the pose RANSAC run on the distorted pixels, as for native TUM-VI. Setting `Camera.type: pinhole_radtan8` in the settings file has the same effect.
+
+A distorted stereo pinhole is rejected in both cases; rectify the images first, or describe a native rig with a raw-pixel `Camera.type`, `Stereo.right` and `Stereo.T_right_left`, as native TUM-VI does.
+
+The default is `remap` because tracking the raw images was not consistently better on TUM fr1 (`settings/TUM1.yaml`, 640×480, strong radial distortion). RGBD `hybrid`, loop closing disabled, ATE RMSE after SE(3) alignment, and frames lost (without loop closing a lost session is not relocalized):
+
+| fr1 sequence | `remap` ATE / lost | `model` ATE / lost |
+| ------------ | ------------------ | ------------------ |
+| `xyz`        | 3.35 cm / 0        | 3.38 cm / 0        |
+| `desk`       | 4.92 cm / 0        | 5.55 cm / 0        |
+| `desk2`      | 6.99 cm / 0        | 7.43 cm / 99       |
+| `room`       | 21.7 cm / 0        | 21.7 cm / 0        |
+| `plant`      | 7.71 cm / 0        | 8.42 cm / 0        |
+| `teddy`      | 7.63 cm / 333      | 9.70 cm / 333      |
+| `360`        | 57.6 cm / 142      | 31.1 cm / 0        |
+
+Run times were the same: remapping a 640×480 frame is cheap next to tracking. Monocular `semi_direct` without loop closing lost track early on most of these sequences with either option; on `xyz`, where it ran through, `remap` lost no frame and `model` lost 351. `model` remains useful when the images must stay unmodified, or with a calibration whose remap would discard much of the field of view.
 
 ---
 
@@ -363,7 +387,7 @@ down, so both use the settled map. Processing time excludes the wait for the vie
 | Capability                         | `main_slam_direct.py`                             | `main_slam.py`                                                       |
 | ---------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------- |
 | Frontend                           | `klt`, `hybrid`, or SVO-style `semi_direct` planar patches and seeds | Configurable feature tracking/matching and local-map tracking        |
-| Input supported by this runner     | Stereo or RGBD for every mode. Monocular only for `semi_direct`. A distorted pinhole is undistorted for monocular/RGBD input only. | Broader sensor and camera support; see [camera models](./cameras.md) |
+| Input supported by this runner     | Stereo or RGBD for every mode. Monocular only for `semi_direct`. A distorted pinhole is supported for monocular/RGBD input only (remapped, or tracked raw with `--distortion model`). | Broader sensor and camera support; see [camera models](./cameras.md) |
 | Mapping                            | Persistent landmarks, inverse-depth seeds, and synchronous local BA | Full local mapper with additional triangulation, fusion and culling  |
 | Loop closure / global optimization | Same `LoopClosing` thread on descriptor keyframes. Monocular `semi_direct` uses Sim(3) corrections. | Available in the full pipeline                                       |
 | Dense / semantic mapping           | Not provided                                      | Optional modules                                                     |

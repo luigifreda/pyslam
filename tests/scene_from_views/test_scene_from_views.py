@@ -42,7 +42,6 @@ from pyslam.scene_from_views.scene_from_views_base import (  # noqa: E402
     depth_from_world_points,
 )
 
-
 # ---------------------------------------------------------------------------
 # Synthetic scene helpers
 # ---------------------------------------------------------------------------
@@ -253,8 +252,7 @@ def test_sparse_optimizer_initial_poses_match_input_poses(monkeypatch):
     base_focals = torch.tensor([30.0, 28.0, 32.0])
     H2, W2 = H // subsample, W // subsample
     core_depth = [
-        torch.tensor(_depth_map(H2, W2, base=1.5 + 0.5 * i), dtype=torch.float32)
-        for i in range(n)
+        torch.tensor(_depth_map(H2, W2, base=1.5 + 0.5 * i), dtype=torch.float32) for i in range(n)
     ]
     anchors = {i: _anchors_for(H, W, subsample) for i in range(n)}
     # an empty correspondence set (no matches) must not crash matching_check()
@@ -366,8 +364,12 @@ def _save_pair(cache_dir, name, X1, C1, X2, C2):
 
 def _save_corres(cache_dir, name, n, H, W, seed):
     g = torch.Generator().manual_seed(seed)
-    xy1 = torch.stack([torch.randint(0, W, (n,), generator=g), torch.randint(0, H, (n,), generator=g)], 1)
-    xy2 = torch.stack([torch.randint(0, W, (n,), generator=g), torch.randint(0, H, (n,), generator=g)], 1)
+    xy1 = torch.stack(
+        [torch.randint(0, W, (n,), generator=g), torch.randint(0, H, (n,), generator=g)], 1
+    )
+    xy2 = torch.stack(
+        [torch.randint(0, W, (n,), generator=g), torch.randint(0, H, (n,), generator=g)], 1
+    )
     confs = torch.rand(n, generator=g) + 1.5
     path = os.path.join(cache_dir, name)
     torch.save(((1.0, float(confs.sum()), n), (xy1.float(), xy2.float(), confs)), path)
@@ -610,31 +612,38 @@ class _FakeVggtModel:
         self.depth = depth  # [S, H, W]
 
     def __call__(self, images):
+        # outputs in the dtype of the input, as a model run in that precision
         S, _, H, W = images.shape
+        dtype = images.dtype
         pose_enc = torch.zeros(1, S, 9)
         pose_enc[..., 3:7] = torch.tensor([0.0, 0.0, 0.0, 1.0])
         pose_enc[..., 2] = torch.arange(S, dtype=torch.float32)
         pose_enc[..., 7:9] = 1.0  # field of view
         depth = torch.tensor(self.depth, dtype=torch.float32)
         return {
-            "pose_enc": pose_enc,
-            "depth": depth[None, ..., None],  # [1, S, H, W, 1]
-            "depth_conf": torch.ones(1, S, H, W) * 2,
-            "world_points": torch.zeros(1, S, H, W, 3),
-            "world_points_conf": torch.ones(1, S, H, W) * 2,
+            "pose_enc": pose_enc.to(dtype),
+            "depth": depth[None, ..., None].to(dtype),  # [1, S, H, W, 1]
+            "depth_conf": torch.ones(1, S, H, W, dtype=dtype) * 2,
+            "world_points": torch.zeros(1, S, H, W, 3, dtype=dtype),
+            "world_points_conf": torch.ones(1, S, H, W, dtype=dtype) * 2,
             "images": images[None],
         }
 
 
+@pytest.mark.parametrize("precision", ["amp", "bf16"])
 @pytest.mark.parametrize("num_views", [1, 2])
-def test_vggt_infer_postprocess_shapes(num_views):
+def test_vggt_infer_postprocess_shapes(num_views, precision):
     mod = _import_or_skip("pyslam.scene_from_views.scene_from_views_vggt")
     _import_or_skip("vggt.utils.pose_enc")
+    from pyslam.utilities.torch import resolve_inference_precision
+
     H = W = 28
     depth = np.stack([_depth_map(H, W, 2.0 + i) for i in range(num_views)])
 
     rec = object.__new__(mod.SceneFromViewsVggt)
     rec.device = torch.device("cpu")  # also checks that CPU inference works
+    rec.precision = precision
+    rec.weights_dtype, rec.autocast_dtype = resolve_inference_precision(precision, rec.device)
     rec.model = _FakeVggtModel(depth)
     rec.conf_thres = 3.0
     rec.prediction_mode = "Depthmap Regression"
@@ -646,9 +655,12 @@ def test_vggt_infer_postprocess_shapes(num_views):
 
     assert len(result.camera_poses) == num_views
     assert all(np.asarray(T).shape == (4, 4) for T in result.camera_poses)
+    # in bf16, the depth has a relative precision of 2^-8
+    atol = 1e-5 if precision == "amp" else 0.02 * float(depth.max())
     for i in range(num_views):
         assert result.depth_predictions[i].shape == (H, W)
-        np.testing.assert_allclose(result.depth_predictions[i], depth[i], atol=1e-5)
+        assert result.depth_predictions[i].dtype == np.float32
+        np.testing.assert_allclose(result.depth_predictions[i], depth[i], atol=atol)
 
 
 @pytest.mark.parametrize("num_views", [1, 2])
@@ -727,7 +739,9 @@ def test_fast3r_geometry_depth_and_colors(monkeypatch, as_pointcloud):
         "focal_length_estimation_method": "first_view_from_global_head",
         "min_conf_thr_percentile": 0,
     }
-    result = rec.postprocess_results(raw, images=[], processed_images=[], as_pointcloud=as_pointcloud)
+    result = rec.postprocess_results(
+        raw, images=[], processed_images=[], as_pointcloud=as_pointcloud
+    )
 
     if as_pointcloud:
         assert isinstance(result.global_point_cloud, trimesh.PointCloud)

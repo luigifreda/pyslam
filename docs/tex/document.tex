@@ -183,7 +183,7 @@ Beyond SLAM, pySLAM also provides a unified \textit{ScenefromViews} architecture
 
 Together, these capabilities position pySLAM as a powerful research toolkit -- aiming to be a ``Swiss army knife`` for SLAM development, evaluation, and education. By streamlining reproducibility, supporting modular experimentation, and lowering the technical threshold for entry, pySLAM addresses some of the most persistent challenges in contemporary SLAM research.
 
-The remainder of this document is organized as follows. Section~\ref{main-features} summarizes the main features of the framework, and Section~\ref{related-work} relates pySLAM to prior SLAM systems and to the methods it integrates. Section~\ref{sec:architecture} describes the system architecture: the indirect (feature-based) pipeline and its main components, the direct and semi-direct pipeline, the C++ core, the camera models, and the Scene from Views module. Section~\ref{supported-components-and-models} lists the supported components and models. Section~\ref{evaluating-slam} presents the evaluation tools, the results obtained on TUM, EuRoC, and KITTI, the automated test suite, an initial validation of the camera models on TUM-VI, and an evaluation of the Scene from Views sessions on TUM. Section~\ref{conclusions} concludes and outlines future work. Appendix~\ref{usage} describes how to run the main tools, Appendix~\ref{configuration} how to configure datasets and cameras, and Appendix~\ref{visual-models-appendix} how to install the visual models and set their runtime options.
+The remainder of this document is organized as follows. Section~\ref{main-features} summarizes the main features of the framework, and Section~\ref{related-work} relates pySLAM to prior SLAM systems and to the methods it integrates. Section~\ref{sec:architecture} describes the system architecture: the indirect (feature-based) pipeline and its main components, the direct and semi-direct pipeline, the C++ core, the camera models, and the Scene from Views module. Section~\ref{supported-components-and-models} lists the supported components and models. Section~\ref{evaluating-slam} presents the evaluation tools, the results obtained on TUM, EuRoC, and KITTI, an initial validation of the camera models on TUM-VI, and an evaluation of the Scene from Views models and sessions on a consumer GPU. Section~\ref{conclusions} concludes and outlines future work. Appendix~\ref{usage} describes how to run the main tools, Appendix~\ref{configuration} how to configure datasets and cameras, Appendix~\ref{visual-models-appendix} how to install the visual models and set their runtime options, and Appendix~\ref{testing} describes the automated test suite.
 
 
 \section{Main Features}\label{main-features}
@@ -633,7 +633,7 @@ The codebase is organized into the following categories:
 \item \textbf{Shared headers} (\texttt{cpp/core/common}): utilities shared by the camera, sparse-SLAM, direct-SLAM, and semantic components, such as Eigen aliases, smart pointers, settings dictionaries, JSON and NumPy serialization, descriptor distances, and feature-trail drawing.
 \item \textbf{Type Casters}: pybind11 type casters for custom type conversions. The OpenCV, JSON, and dictionary casters are shared in \texttt{cpp/casters}.
 \item \textbf{Utilities}: SLAM helper functions for geometry, features, image processing, and map access.
-\item \textbf{Tests}: C++ unit tests and Python integration tests (see Sect.~\ref{testing}).
+\item \textbf{Tests}: C++ unit tests and Python integration tests (see Appendix~\ref{testing}).
 \end{itemize}
 
 The C++ core adopts a streamlined design philosophy:
@@ -1057,10 +1057,10 @@ The visual model catalog (Sect.~\ref{visual-model-catalog}) records the license 
 \hypertarget{evaluating-slam}{%
 \section{Experimental Evaluation}\label{evaluating-slam}}
 
-This section describes the tools pySLAM provides for evaluating SLAM configurations, reports results obtained with them on the TUM, EuRoC, and KITTI benchmarks, and presents the automated test suite and an initial validation of the camera models on TUM-VI.
+This section describes the tools pySLAM provides for evaluating SLAM configurations, reports results obtained with them on the TUM, EuRoC, and KITTI benchmarks, presents an initial validation of the camera models on TUM-VI, and evaluates the Scene from Views models and sessions on a consumer GPU.
 
 \hypertarget{run-a-slam-evaluation}{%
-\subsection{Running a SLAM Evaluation}\label{run-a-slam-evaluation}}
+\subsection{SLAM on TUM, EuRoC, and KITTI}\label{run-a-slam-evaluation}}
 
 The \texttt{main\_evaluation\_slam.py} script enables automated SLAM
 evaluation by executing \texttt{main\_slam.py} across a collection of
@@ -1074,13 +1074,13 @@ LaTeX, and HTML formats, that includes comparison tables summarizing the
 \emph{Absolute Trajectory Error} (ATE), the maximum deviation from the
 ground truth trajectory and other metrics.
 
-Evaluation results are presented in the following subsections. For convenience, they are also available at this \href{https://github.com/luigifreda/pyslam/blob/master/docs/evaluations/evaluations.md}{link}. The evaluation uses commit \textit{f7c9a13} with the following presets: \texttt{baseline}, \texttt{root\_sift}, and \texttt{superpoint}, which correspond to local feature extractors \texttt{ORB2}, \texttt{root\_SIFT}, and \texttt{SuperPoint}, respectively.
+The results are reported in Sects.~\ref{tum-evaluation}, \ref{euroc-evaluation}, and \ref{kitti-evaluation}. For convenience, they are also available at this \href{https://github.com/luigifreda/pyslam/blob/master/docs/evaluations/evaluations.md}{link}. The evaluation uses commit \textit{f7c9a13} with the following presets: \texttt{baseline}, \texttt{root\_sift}, and \texttt{superpoint}, which correspond to local feature extractors \texttt{ORB2}, \texttt{root\_SIFT}, and \texttt{SuperPoint}, respectively.
 
 pySLAM saves both the \textit{online} and the \textit{final} trajectory estimates (Appendix~\ref{trajectory-saving}), whereas ORB-SLAM3 saves only the final ones, recorded after the whole dataset has been processed. This \href{https://github.com/anathonic/Trajectory-Comparison-ORB-SLAM3-pySLAM/blob/main/trajectories_comparison.ipynb}{notebook} compares the online trajectory of pySLAM with the final trajectory of ORB-SLAM3. In the GUI, the \texttt{Draw\ Ground\ Truth} button (Appendix~\ref{slam-gui}) plots the history of the Absolute Trajectory Error, so that both online and final errors can be followed up to the current time.
 
 
 \hypertarget{tum-evaluation}{%
-\subsection{TUM Evaluation}\label{tum-evaluation}}
+\subsubsection{TUM RGB-D}\label{tum-evaluation}}
 
 \begin{minipage}{\textwidth}
 \noindent
@@ -1171,7 +1171,7 @@ Best (Average) Metric & 0.38314 &  &  \\
 
 
 \hypertarget{euroc-evaluation}{%
-\subsection{EUROC Evaluation}\label{euroc-evaluation}}
+\subsubsection{EuRoC}\label{euroc-evaluation}}
 
 \begin{minipage}{\textwidth}
 \noindent
@@ -1265,7 +1265,7 @@ Best (Average) Metric & 0.03444 &  &  \\
 
 
 \hypertarget{kitti-evaluation}{%
-\subsection{KITTI Evaluation}\label{kitti-evaluation}}
+\subsubsection{KITTI}\label{kitti-evaluation}}
 
 
 \begin{minipage}{\textwidth}
@@ -1365,15 +1365,6 @@ Best (Average) Metric & 0.004 &  &  \\
 \bigskip
 
 
-\hypertarget{testing}{%
-\subsection{Automated Testing}\label{testing}}
-
-Reproducibility also depends on detecting regressions as the framework evolves. The repository therefore separates the automated test suite (folder \texttt{tests}) from the usage examples (folder \texttt{examples}). The suite comprises Python unit tests run with \texttt{pytest}, C++ unit tests of the sparse core, Python tests of the C++ core and its bindings, and headless checks of the C++ extension modules. A single launcher, \texttt{tests/run\_all.sh}, runs all of them in sequence and reports the failing steps. Several tests reproduce past defects, such as crashes in local mapping and relocalization or inconsistent loop-detector database indices, so that they cannot reappear unnoticed. The direct-SLAM pipeline has its own synthetic C++ tests: one executable covers photometric and geometric motion, stereo and RGB-D scale, native-rig BA, outlier rejection, fixed gauges, bounded windows, failure and recovery, the depth-filter update against a transcription of SVO's seed update, and monocular two-view initialization, while a second one unit-tests the shared building blocks (image samplers and pyramids, occupancy masks, live-point measurement, map bookkeeping, and the tracker hooks). Python tests check the binding, the monocular semi-direct path, and the loop-closing bridge.
-
-Changes that affect the camera models are additionally checked end to end. A replay harness processes a dataset sequence deterministically (ORB2 features, synchronous local mapping, and no loop closure unless requested) and records tracking states, per-frame timings, keyframe and map-point counts, and the absolute trajectory error, with Sim(3) alignment for monocular runs and SE(3) alignment for metric sensors. A comparison script replays the same sequences with a baseline checkout and with the current one, alternating their order, and fails if the median paired frame-time ratio exceeds $1.20$, if any pair loses more than two percentage points of tracking or ground-truth coverage, or if the trajectory error grows by more than the larger of $20\%$ and $0.02$\,m.
-
-The visual models (Sect.~\ref{visual-model-catalog}) have their own checks. Inventory and benchmark scripts capture source and patch provenance, enum and \texttt{FeatureInfo} compatibility, median/p95 pair timings, and numerical output fixtures, and a comparison script acts as a regression gate on time, memory, and match counts. Missing measurements remain explicit: synthetic pair inliers do not replace sequence ATE, and a CPU baseline does not certify GPU performance. Map benchmarks isolate map operations from feature extraction; cross-backend speed ratios are advisory by default, with optional same-backend baseline regression checks. New methods and changes of runtime defaults require output equivalence, a license review, and completed performance gates.
-
 \hypertarget{camera-model-validation}{%
 \subsection{Camera Models on TUM-VI}\label{camera-model-validation}}
 
@@ -1401,8 +1392,40 @@ Final keyframes / map points & 48 / 2141 & 54 / 2417 \\
 
 These are exploratory measurements on a short segment, not a controlled benchmark: timings include warm-up and logging, and full-sequence drift, loop closing, the remaining TUM-VI sequences, and the Python and GTSAM paths on real data remain to be evaluated.
 
+\hypertarget{scene-from-views-evaluation}{%
+\subsection{Scene from Views}\label{scene-from-views-evaluation}}
+
+The models of Sect.~\ref{scene-from-views} are evaluated in two settings: the reconstruction of a fixed set of views on a consumer GPU, with its memory and accuracy as the number of views grows (Sect.~\ref{scene-from-views-consumer-gpu-evaluation}), and sessions that receive the views of a sequence over time (Sect.~\ref{scene-from-views-sessions-evaluation}).
+
+\hypertarget{scene-from-views-consumer-gpu-evaluation}{%
+\subsubsection{Reconstruction on a Consumer GPU}\label{scene-from-views-consumer-gpu-evaluation}}
+
+Feed-forward reconstruction models are usually evaluated on data-centre GPUs with 40--80\,GB of memory. We measured which of the models of Sect.~\ref{scene-from-views} run on a consumer GPU, how their memory grows with the number of views, and what accuracy they reach within that budget. The evaluation is run by \texttt{main\_evaluation\_scene\_from\_views.py} with the configuration \texttt{evaluation\_tum\_consumer\_gpu.json}, and reuses the dataset loaders, the ground-truth association and the trajectory alignment of the SLAM evaluation (Sect.~\ref{evaluating-slam}).
+
+\paragraph{Hardware and software.} All runs used an NVIDIA RTX A3000 12\,GB Laptop GPU (Ampere, compute capability 8.6) that also drives the desktop, so that part of its memory is held by other processes; the memory free at the start of each run is measured and reported. Software: PyTorch 2.8.0 with CUDA 12.8, NVIDIA driver 620.73.04. Each configuration runs in its own process, so that every run starts on a GPU without memory left over by a previous model, and an out-of-memory error or a crash fails only that run. A run is stopped after one hour.
+
+\paragraph{Data.} We use two sequences of TUM RGB-D~\cite{sturm12iros} with motion-capture ground truth: \texttt{fr3\_long\_office\_household} (2488 frames, a loop around two desks) and \texttt{fr1\_desk} (573 frames, fast hand-held motion with motion blur). For $N \in \{8, 16, 24, 32, 48, 64\}$, the $N$ views are spread evenly over frames 30--2430 and 30--560, respectively. Every $N$ thus covers the same part of the scene, and only the density of the views changes. The ground-truth poses are interpolated at the image timestamps; frames with no ground-truth sample within 0.1\,s are dropped. The images are undistorted with the calibration of the sequence, and the methods receive them without intrinsics.
+
+\paragraph{Configurations.} Each method runs in its default configuration, and four in a memory-saving one as well. DUSt3R and MASt3R pair every view with every other view by default ($N(N-1)$ ordered pairs). The \textit{swin} variant pairs each view only with the views at most four positions away in the sequence, so the number of pairs grows linearly in $N$. VGGT and robust VGGT run by default with fp32 weights, the aggregator under bf16 autocast, and the prediction heads in fp32, as in the reference implementation. The \textit{bf16} variant casts the weights and the inputs to bf16, so that the heads also run in half precision. This halves the memory of the weights (about 5\,GB in fp32) and of the dense heads, at the cost of 8 bits of mantissa. LoopMap is also run with its memory-efficient inference, which computes attention in chunks. SOLV3R is run both on all views at once and as a streaming session (one view at a time, preset L8); the streaming poses are scored both at the end and as each view first receives them.
+
+\paragraph{Memory measurement.} PyTorch's allocator statistics miss the CUDA context and the memory that libraries allocate outside PyTorch, both of which count when a model must fit on a given GPU. We therefore sample the device memory of the process through NVML every 20\,ms, from before the model is loaded to the end of the run, and report its peak. For a run that ran out of memory, the requirement is only known to exceed the memory that was free when the run started, which we report as a lower bound. Times are wall-clock, from a single cold run, and include pre- and post-processing; model loading is reported separately.
+
+\paragraph{Pose metrics.} The estimated camera centres are aligned to the ground truth with a Sim(3) transformation~\cite{umeyama1991least}, using evo~\cite{grupp2017evo}, and we report the ATE RMSE. Since this alignment favours methods that get the overall shape right, we also report gauge-free relative metrics over all view pairs: the median relative rotation error and the median translation-direction error (with the sign ambiguity folded), and the area under the accuracy curve of their maximum up to 30$^\circ$ (AUC@30), as in~\cite{wang2025vggt}. A method that discards views (robust VGGT) is scored on the views it keeps, and the number of views kept is reported.
+
+\paragraph{Geometry metrics.} The ground-truth point cloud is the union of the ground-truth depth maps of the $N$ views, back-projected with the ground-truth poses and limited to depths in $[0.1, 4]$\,m. The estimated cloud is mapped into the ground-truth frame by the Sim(3) transformation of the trajectory alignment, so that the geometry is scored in the gauge fixed by the poses. Estimated points farther than 10\,cm outside the bounding box of the ground truth are discarded, and both clouds are downsampled to 1\,cm voxels. We report the accuracy (mean distance from the estimated points to the ground truth), the completeness (mean distance from the ground truth to the estimate), the Chamfer distance (the mean of the two), and the F-score at 2 and 5\,cm~\cite{knapitsch2017tanks}. To separate the shape of the reconstruction from errors of its registration, the same metrics are also computed after a point-to-point ICP refinement with scale (5\,cm correspondence distance).
+
+% RESULTS: to be written from report_gpu.md, report.csv and plots/gpu_memory.pdf of the run of
+% evaluation_tum_consumer_gpu.json (no numbers until then):
+%  - Table tab:sfv_gpu_memory: peak process memory [GB] per configuration (rows) and N (columns), OOM entries
+%    as "> free memory", and the largest N each configuration ran with on both sequences.
+%  - Figure fig:sfv_gpu_memory: plots/gpu_memory.pdf.
+%  - Table tab:sfv_gpu_accuracy: ATE, AUC@30, Chamfer and F@5cm per configuration at a few N, both sequences.
+%  - Discussion: what fits on 12 GB and why (weights vs activations, pairwise graphs vs global attention),
+%    what bf16 / swin / memory-efficient inference costs in accuracy, and the limits of the study (two
+%    sequences, one frame set per N, a single cold run for the timings, one GPU).
+
 \hypertarget{scene-from-views-sessions-evaluation}{%
-\subsection{Scene from Views Sessions on TUM}\label{scene-from-views-sessions-evaluation}}
+\subsubsection{Sessions on TUM}\label{scene-from-views-sessions-evaluation}}
 
 The sessions of Sect.~\ref{scene-from-views} were run on the full TUM RGB-D \texttt{fr1\_desk} sequence (20.4\,s, 9.4\,m of fast hand-held motion with motion blur), at 15\,Hz (every second frame, 307 frames) and at 5\,Hz (every sixth frame, 103 frames). Only the camera poses were scored: ATE RMSE against ground truth after a Sim(3) alignment of the camera centres. The online ATE uses the pose of each frame when it was first answered. All runs used an RTX A3000 12\,GB laptop GPU, one process per method; timings include pre- and post-processing and are indicative. Table~\ref{tab:sfv_sessions_tum} summarizes the results.
 
@@ -1614,7 +1637,13 @@ the classes \texttt{VisualOdometryRgbd} or
 \hypertarget{full-slam}{%
 \subsection{Full SLAM}\label{full-slam}}
 
-Similarly, you can test the \textbf{full SLAM} by running
+pySLAM provides two full SLAM pipelines (Table~\ref{tab:system_parts}):
+\begin{itemize}
+\item \textit{Indirect (feature-based)}, \texttt{main\_slam.py} (Sect.~\ref{indirect-components}): matches classic or learned local features via descriptors, and optimizes reprojection error. It supports monocular, stereo, and RGB-D input, relocalization, and volumetric and semantic mapping.
+\item \textit{Direct and semi-direct}, \texttt{main\_slam\_direct.py} (Sect.~\ref{direct-slam}): C++ only. Tracking and local mapping are descriptor-free (KLT or photometric patch alignment on raw pixels) and run synchronously; descriptors are extracted only for the optional loop closing. It is lighter, but has no dense or semantic mapping.
+\end{itemize}
+
+You can test the \textbf{indirect full SLAM} by running
 \texttt{main\_slam.py}:\\
 
 \begin{scriptsize}
@@ -1635,7 +1664,7 @@ corresponding camera calibration file (available in the folder
 opened windows and pressing the key `Q' or closing the 3D pangolin GUI.
 
 \hypertarget{direct-slam-usage}{%
-\subsection{Direct SLAM}\label{direct-slam-usage}}
+\subsection{Direct and semi-direct SLAM}\label{direct-slam-usage}}
 
 To run the direct-SLAM pipeline of Sect.~\ref{direct-slam}, select a stereo or RGB-D dataset in \texttt{config.yaml} (or a monocular one with \texttt{semi\_direct}), build \texttt{cpp\_core} with \texttt{./build\_cpp\_core.sh}, and run \texttt{main\_slam\_direct.py}:\\
 
@@ -2803,6 +2832,16 @@ Three accelerations are opt-in and off by default. They are enabled with environ
 \subsection{Licenses}\label{visual-model-licenses}
 
 The catalog records the license of each model's upstream code and weights, with the license files in \texttt{thirdparty/} as evidence, and the generated table in \texttt{docs/visual\_features.md} reports it. Licenses should be checked before any commercial use or redistribution: SuperPoint, R2D2, LF-Net, and MASt3R are restricted to non-commercial or research use; ContextDesc, SOSNet, and the L2-Net weights come from repositories without a license; and SURF is a patented algorithm. SuperPoint's terms also apply when it is paired with LightGlue.
+
+
+\hypertarget{testing}{%
+\section{Automated Testing}\label{testing}}
+
+Reproducibility also depends on detecting regressions as the framework evolves. The repository therefore separates the automated test suite (folder \texttt{tests}) from the usage examples (folder \texttt{examples}). The suite comprises Python unit tests run with \texttt{pytest}, C++ unit tests of the sparse core, Python tests of the C++ core and its bindings, and headless checks of the C++ extension modules. A single launcher, \texttt{tests/run\_all.sh}, runs all of them in sequence and reports the failing steps. Several tests reproduce past defects, such as crashes in local mapping and relocalization or inconsistent loop-detector database indices, so that they cannot reappear unnoticed. The direct-SLAM pipeline has its own synthetic C++ tests: one executable covers photometric and geometric motion, stereo and RGB-D scale, native-rig BA, outlier rejection, fixed gauges, bounded windows, failure and recovery, the depth-filter update against a transcription of SVO's seed update, and monocular two-view initialization, while a second one unit-tests the shared building blocks (image samplers and pyramids, occupancy masks, live-point measurement, map bookkeeping, and the tracker hooks). Python tests check the binding, the monocular semi-direct path, and the loop-closing bridge.
+
+Changes that affect the camera models are additionally checked end to end. A replay harness processes a dataset sequence deterministically (ORB2 features, synchronous local mapping, and no loop closure unless requested) and records tracking states, per-frame timings, keyframe and map-point counts, and the absolute trajectory error, with Sim(3) alignment for monocular runs and SE(3) alignment for metric sensors. A comparison script replays the same sequences with a baseline checkout and with the current one, alternating their order, and fails if the median paired frame-time ratio exceeds $1.20$, if any pair loses more than two percentage points of tracking or ground-truth coverage, or if the trajectory error grows by more than the larger of $20\%$ and $0.02$\,m.
+
+The visual models (Sect.~\ref{visual-model-catalog}) have their own checks. Inventory and benchmark scripts capture source and patch provenance, enum and \texttt{FeatureInfo} compatibility, median/p95 pair timings, and numerical output fixtures, and a comparison script acts as a regression gate on time, memory, and match counts. Missing measurements remain explicit: synthetic pair inliers do not replace sequence ATE, and a CPU baseline does not certify GPU performance. Map benchmarks isolate map operations from feature extraction; cross-backend speed ratios are advisory by default, with optional same-backend baseline regression checks. New methods and changes of runtime defaults require output equivalence, a license review, and completed performance gates.
 
 
 \end{document}

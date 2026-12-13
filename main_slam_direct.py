@@ -50,6 +50,13 @@ def main():
     parser.add_argument("--no-local-ba", action="store_true", help="Disable automatic local bundle adjustment")
     parser.add_argument("--no-loop-closing", action="store_true", help="Disable the loop-closing thread")
     parser.add_argument("--trajectory-file", help="Save accepted camera poses in KITTI format (Twc, 12 columns)")
+    parser.add_argument(
+        "--distortion",
+        choices=("model", "remap"),
+        default="remap",
+        help="Distorted monocular/RGBD pinhole: remap the images to an undistorted pinhole first "
+        "(remap, default) or track the raw images with the pinhole_radtan8 model (model)",
+    )
     args = parser.parse_args()
     if args.max_frames < 0:
         parser.error("max-frames must be nonnegative")
@@ -101,6 +108,8 @@ def main():
                 "Direct SLAM on TUM-VI needs sensor_type: stereo. "
                 "Native and rectified images are both tracked; native images stay distorted."
             )
+    if args.distortion == "model":
+        camera = distortion_model_camera(camera, config, dataset.sensor_type)
     undistorter = ImageUndistorter.for_camera(camera, dataset.sensor_type)
     if args.no_local_ba:
         settings["DIRECT_SLAM.local_ba"] = False
@@ -247,13 +256,31 @@ def main():
     report(slam, processed, elapsed, groundtruth if has_groundtruth else None, eval_ate_correct_scale)
 
 
+def distortion_model_camera(camera, config, sensor_type):
+    """Track a distorted monocular/RGBD pinhole on its raw images.
+
+    OpenCV's pinhole distortion D = [k1, k2, p1, p2, k3] is the rational model with
+    k4 = k5 = k6 = 0, so the same calibration is rebuilt as a PinholeRadtan8Camera, which
+    projects raw pixels with its distortion Jacobian. No image is remapped. Camera.type is
+    set in the config as well, so loop closing and relocalization see the same model.
+    Any other camera is returned unchanged; a distorted stereo pinhole is still rejected by
+    ImageUndistorter.for_camera, because the native rig needs Stereo.right.
+    """
+    if not camera.is_distorted or camera.projects_raw_keypoints() or sensor_type == SensorType.STEREO:
+        return camera
+    Printer.yellow("Direct SLAM: tracking the raw images with the pinhole_radtan8 distortion model")
+    config.cam_settings["Camera.type"] = "pinhole_radtan8"
+    return camera_from_config(config)
+
+
 class ImageUndistorter:
-    """Undistort monocular/RGBD input for a distorted pinhole camera.
+    """Undistort monocular/RGBD input for a distorted pinhole camera (--distortion remap, default).
 
     Direct tracking works on raw pixels and only models distortion for raw-pixel cameras
-    (e.g. Kannala-Brandt); main_slam.py instead undistorts keypoints. The images are remapped
-    once per frame to the same intrinsics, and the camera is switched to zero distortion, so
-    DirectSlam and loop closing both see an undistorted pinhole.
+    (e.g. Kannala-Brandt, rational pinhole); main_slam.py instead undistorts keypoints. The
+    images are remapped once per frame to the same intrinsics, and the camera is switched to
+    zero distortion, so DirectSlam and loop closing both see an undistorted pinhole. With
+    --distortion model the camera is already a PinholeRadtan8Camera here and nothing is remapped.
     """
 
     def __init__(self, camera):

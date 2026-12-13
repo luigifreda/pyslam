@@ -17,6 +17,8 @@
 * along with PYSLAM. If not, see <http://www.gnu.org/licenses/>.
 """
 
+import contextlib
+
 import cv2
 import numpy as np
 import torch
@@ -25,7 +27,12 @@ import trimesh
 
 from .scene_from_views_base import SceneFromViewsBase, SceneFromViewsResult
 from pyslam.utilities.dust3r import convert_mv_output_to_geometry
-from pyslam.utilities.torch import to_numpy
+from pyslam.utilities.torch import (
+    floating_tensors_to,
+    keep_dtype_of_positional_embeddings,
+    resolve_inference_precision,
+    to_numpy,
+)
 from pyslam.utilities.geometry import inv_poseRt
 
 import pyslam.config as config
@@ -50,6 +57,7 @@ class SceneFromViewsVggt(SceneFromViewsBase):
         mask_black_bg=False,
         mask_white_bg=False,
         mask_sky=False,
+        precision="amp",
         **kwargs,
     ):
         """
@@ -63,6 +71,10 @@ class SceneFromViewsVggt(SceneFromViewsBase):
             mask_black_bg: Whether to mask out black background
             mask_white_bg: Whether to mask out white background
             mask_sky: Whether to apply sky segmentation masks
+            precision: 'amp' (default: fp32 weights, the aggregator under bf16/fp16 autocast,
+                the heads in fp32), 'fp32', or 'bf16'/'fp16' (weights, aggregator and heads in
+                half precision: about half the weight and head memory of 'amp'), see
+                pyslam.utilities.torch.resolve_inference_precision()
         """
         super().__init__(device=device, **kwargs)
 
@@ -71,17 +83,27 @@ class SceneFromViewsVggt(SceneFromViewsBase):
         else:
             self.device = torch.device(device)
 
+        self.precision = precision
+        self.weights_dtype, self.autocast_dtype = resolve_inference_precision(
+            precision, self.device
+        )
+
         from vggt.models.vggt import VGGT
 
         self.model = VGGT()
         if model_path is None:
             _URL = "https://huggingface.co/facebook/VGGT-1B/resolve/main/model.pt"
-            self.model.load_state_dict(torch.hub.load_state_dict_from_url(_URL))
+            state_dict = torch.hub.load_state_dict_from_url(_URL, map_location="cpu")
         else:
-            self.model.load_state_dict(torch.load(model_path))
+            state_dict = torch.load(model_path, map_location="cpu")
+        self.model.load_state_dict(state_dict)
+        del state_dict
 
         self.model.eval()
-        self.model = self.model.to(self.device)
+        # cast on the CPU, so that the fp32 weights never reach the GPU in half precision modes
+        self.model = self.model.to(dtype=self.weights_dtype).to(self.device)
+        if self.weights_dtype != torch.float32:
+            keep_dtype_of_positional_embeddings(self.model)
 
         self.conf_thres = conf_thres
         self.prediction_mode = prediction_mode
@@ -194,19 +216,20 @@ class SceneFromViewsVggt(SceneFromViewsBase):
         mask_white_bg = kwargs.get("mask_white_bg", self.mask_white_bg)
         mask_sky = kwargs.get("mask_sky", self.mask_sky)
 
-        images_tensor = processed_images.to(self.device)
+        images_tensor = processed_images.to(self.device, dtype=self.weights_dtype)
 
-        # Run inference
-        use_cuda = self.device.type == "cuda"
-        if use_cuda:
-            major, _ = torch.cuda.get_device_capability(self.device)
-            dtype = torch.bfloat16 if major >= 8 else torch.float16
-        else:
-            dtype = torch.float32
-
+        # Run inference (see resolve_inference_precision() for the precision modes)
+        autocast = (
+            torch.autocast(device_type=self.device.type, dtype=self.autocast_dtype)
+            if self.autocast_dtype is not None
+            else contextlib.nullcontext()
+        )
         with torch.no_grad():
-            with torch.autocast(device_type=self.device.type, dtype=dtype, enabled=use_cuda):
+            with autocast:
                 predictions = self.model(images_tensor)
+        # the geometry below (pose decoding, unprojection with numpy) runs in fp32
+        predictions = floating_tensors_to(predictions, torch.float32)
+        images_tensor = images_tensor.float()
 
         # Convert pose encoding to extrinsic and intrinsic matrices
         from vggt.utils.pose_enc import pose_encoding_to_extri_intri

@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import gc
 import math
 from typing import List, Optional, Sequence
@@ -32,7 +33,13 @@ import trimesh
 from .scene_from_views_base import SceneFromViewsBase, SceneFromViewsResult
 from pyslam.utilities.dust3r import convert_mv_output_to_geometry
 from pyslam.utilities.geometry import inv_poseRt
-from pyslam.utilities.torch import safe_empty_cache, invert_se3
+from pyslam.utilities.torch import (
+    floating_tensors_to,
+    invert_se3,
+    keep_dtype_of_positional_embeddings,
+    resolve_inference_precision,
+    safe_empty_cache,
+)
 
 import pyslam.config as config
 
@@ -85,6 +92,7 @@ class SceneFromViewsVggtRobust(SceneFromViewsBase):
         target_size: int = 518,
         use_most_central_as_reference: bool = True,  # True: use the most central frame as the reference, False: use the first frame as the reference,
         use_anchor_relative_score: bool = True,  # True: normalize scores relative to anchor instead of global min-max
+        precision: str = "amp",  # amp, fp32, bf16, fp16: see pyslam.utilities.torch.resolve_inference_precision()
         **kwargs,
     ):
         super().__init__(device=device, **kwargs)
@@ -96,15 +104,21 @@ class SceneFromViewsVggtRobust(SceneFromViewsBase):
 
         from vggt.models.vggt import VGGT
 
-        self.model = VGGT.from_pretrained(model_id).to(self.device)
+        # amp (default): fp32 weights, aggregator under autocast, heads in fp32;
+        # bf16/fp16: the whole model in half precision (about half the weight and head memory)
+        self.precision = precision
+        self.weights_dtype, self.autocast_dtype = resolve_inference_precision(
+            precision, self.device
+        )
+        # the input dtype: the autocast dtype in amp mode (as before), else the weights dtype
+        self.input_dtype = self.autocast_dtype or self.weights_dtype
+
+        # cast on the CPU, so that the fp32 weights never reach the GPU in half precision modes
+        self.model = VGGT.from_pretrained(model_id).to(dtype=self.weights_dtype).to(self.device)
         self.model.eval()
         self.model.requires_grad_(False)
-
-        if self.device.type == "cuda":
-            major, _ = torch.cuda.get_device_capability()
-            self.amp_dtype = torch.bfloat16 if major >= 8 else torch.float16
-        else:
-            self.amp_dtype = torch.float32
+        if self.weights_dtype != torch.float32:
+            keep_dtype_of_positional_embeddings(self.model)
 
         self.attn_a = attn_a
         self.cos_a = cos_a
@@ -117,6 +131,11 @@ class SceneFromViewsVggtRobust(SceneFromViewsBase):
         self.target_size = target_size
         self.use_most_central_as_reference = use_most_central_as_reference
         self.use_anchor_relative_score = use_anchor_relative_score
+
+    def _autocast(self):
+        if self.autocast_dtype is None:
+            return contextlib.nullcontext()
+        return torch.autocast(device_type=self.device.type, dtype=self.autocast_dtype)
 
     def preprocess_images(self, images: List[np.ndarray], **kwargs) -> torch.Tensor:
         """
@@ -217,11 +236,7 @@ class SceneFromViewsVggtRobust(SceneFromViewsBase):
         images = processed_images
         device = self.device
         non_blocking = device.type == "cuda"
-        images_device = images.to(device=device, non_blocking=non_blocking)
-        if device.type == "cuda":
-            images_device = images_device.to(
-                device=device, dtype=self.amp_dtype, non_blocking=non_blocking
-            )
+        images_device = images.to(device=device, dtype=self.input_dtype, non_blocking=non_blocking)
 
         # We follow the robust_vggt demo and probe the last global attention block
         # (layer 23) to score frames against the first (anchor) frame.
@@ -232,7 +247,8 @@ class SceneFromViewsVggtRobust(SceneFromViewsBase):
 
         def _make_hook(store_dict, idx):
             def _hook(_module, _inp, out):
-                store_dict[idx] = out.detach()
+                # the frame scores are computed in fp32 whatever the precision mode
+                store_dict[idx] = out.detach().float()
 
             return _hook
 
@@ -245,7 +261,7 @@ class SceneFromViewsVggtRobust(SceneFromViewsBase):
             if need_tokens:
                 agg_tokens, patch_start_idx_local = self.model.aggregator(images_dev)
                 preds = {}
-                with torch.cuda.amp.autocast(enabled=False):
+                with torch.autocast(device_type=images_dev.device.type, enabled=False):
                     if self.model.camera_head is not None:
                         pose_enc_list = self.model.camera_head(agg_tokens)
                         preds["pose_enc"] = pose_enc_list[-1]
@@ -272,16 +288,10 @@ class SceneFromViewsVggtRobust(SceneFromViewsBase):
             preds = self.model(images_dev)
             return preds, None, None
 
-        with torch.inference_mode():
-            if device.type == "cuda":
-                with torch.cuda.amp.autocast(dtype=self.amp_dtype):
-                    predictions_full, aggregated_tokens_list, patch_start_idx = _run_model(
-                        images_device, need_tokens=True
-                    )
-            else:
-                predictions_full, aggregated_tokens_list, patch_start_idx = _run_model(
-                    images_device, need_tokens=True
-                )
+        with torch.inference_mode(), self._autocast():
+            predictions_full, aggregated_tokens_list, patch_start_idx = _run_model(
+                images_device, need_tokens=True
+            )
 
         H, W = tuple(int(dim) for dim in images.shape[-2:])
         aggregator = self.model.aggregator
@@ -448,16 +458,18 @@ class SceneFromViewsVggtRobust(SceneFromViewsBase):
             images_subset = (
                 images[:, survivors, ...] if images.ndim == 5 else images[survivors, ...]
             )
-            images_subset_device = images_subset.to(device=device, non_blocking=non_blocking)
-            if device.type == "cuda":
-                images_subset_device = images_subset_device.to(
-                    device=device, dtype=self.amp_dtype, non_blocking=non_blocking
-                )
-            with torch.inference_mode():
+            images_subset_device = images_subset.to(
+                device=device, dtype=self.input_dtype, non_blocking=non_blocking
+            )
+            # same precision as the first pass (this pass used to run without autocast, in fp32)
+            with torch.inference_mode(), self._autocast():
                 predictions, _, _ = _run_model(images_subset_device, need_tokens=False)
         else:
             survivors = list(range(num_images_total))
             predictions = predictions_full
+        del aggregated_tokens_list, aggregated_tokens_selected, global_tokens, predictions_full
+        # the geometry below (pose decoding, unprojection with numpy) runs in fp32
+        predictions = floating_tensors_to(predictions, torch.float32)
 
         safe_empty_cache()
 

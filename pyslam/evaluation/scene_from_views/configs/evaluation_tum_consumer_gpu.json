@@ -1,0 +1,72 @@
+// What runs on a consumer GPU: the scene_from_views methods on TUM RGB-D, with a sweep over the number of views,
+// in their default configuration and in a memory-saving one (hjson: comments and trailing commas are allowed).
+// Each job records the peak GPU memory of its process as the driver reports it (CUDA context included), the memory
+// free on the GPU when it started, and whether it ran out of memory: see report_gpu.md and plots/gpu_memory.png.
+// Run it with (nothing else on the GPU, the desktop aside):
+//   $ ./main_evaluation_scene_from_views.py -c pyslam/evaluation/scene_from_views/configs/evaluation_tum_consumer_gpu.json
+{
+    "output_path": "tum_consumer_gpu",  // Relative to results/eval_scene_from_views_<date>/
+    "job_timeout_s": 3600,              // A job (one method on one frame set) is stopped after this time
+    "skip_existing": true,              // When re-running in an existing output folder (-o), skip the jobs already done
+
+    "dataset_settings": {
+        "type": "tum",
+        "sensor_type": "rgbd",
+        "base_path": "/home/luigi/Work/datasets/rgbd_datasets/tum",
+        "associations": "associations.txt",
+        "groundtruth_file": "auto",
+    },
+
+    // The views are spread evenly over the same part of each sequence (end_frame_id instead of stride): a larger
+    // number of views covers the same scene more densely, so that the memory and the accuracy depend on the number
+    // of views only. At least 8 views: the streaming session of SOLV3R (preset L8) needs 8 anchors.
+    "datasets": [
+        {
+            "label": "fr3_long_office_household",  // 2488 frames: the whole loop around the two desks
+            "name": "rgbd_dataset_freiburg3_long_office_household",
+            "settings": "settings/TUM3.yaml",
+            "frame_sets": [ { "start_frame_id": 30, "end_frame_id": 2430, "num_frames": [8, 16, 24, 32, 48, 64] } ],
+        },
+        {
+            "label": "fr1_desk",  // 573 frames
+            "name": "rgbd_dataset_freiburg1_desk",
+            "settings": "settings/TUM1.yaml",
+            "frame_sets": [ { "start_frame_id": 30, "end_frame_id": 560, "num_frames": [8, 16, 24, 32, 48, 64] } ],
+        },
+    ],
+
+    // Default configurations, and the memory-saving ones (suffixes):
+    //   _swin: pairs between views at most 4 apart in the sequence (sliding window), instead of all the pairs
+    //   _bf16: weights, aggregator and heads in bf16 (default amp: fp32 weights, the aggregator under autocast,
+    //          the heads in fp32)
+    //   _memeff: LoopMap's memory-efficient inference (attention in chunks)
+    "methods": [
+        { "name": "DUST3R" },
+        { "name": "DUST3R", "label": "DUST3R_swin", "factory_kwargs": { "scenegraph_type": "swin", "winsize": 4 } },
+        { "name": "MAST3R" },
+        { "name": "MAST3R", "label": "MAST3R_swin", "factory_kwargs": { "scenegraph_type": "swin", "winsize": 4 } },
+        { "name": "MVDUST3R" },
+        { "name": "VGGT" },
+        { "name": "VGGT", "label": "VGGT_bf16", "factory_kwargs": { "precision": "bf16" } },
+        { "name": "VGGT_ROBUST" },
+        { "name": "VGGT_ROBUST", "label": "VGGT_ROBUST_bf16", "factory_kwargs": { "precision": "bf16" } },
+        { "name": "DEPTH_ANYTHING_V3" },
+        { "name": "FAST3R" },
+        { "name": "SOLV3R" },
+        { "name": "SOLV3R", "label": "SOLV3R_streaming", "mode": "streaming", "views_per_update": 1 },
+        { "name": "LOOPMAP" },
+        { "name": "LOOPMAP", "label": "LOOPMAP_memeff", "factory_kwargs": { "memory_efficient": true } },
+    ],
+
+    "metrics": {
+        "gt_max_depth": 4.0,             // [m] ground-truth depth beyond this is not used
+        "gt_min_depth": 0.1,             // [m]
+        "voxel_size": 0.01,              // [m] both clouds are downsampled to this voxel size
+        "fscore_thresholds": [0.02, 0.05], // [m]
+        "crop_margin": 0.1,              // [m] estimated points outside the ground-truth box + margin are dropped (null: keep)
+        "icp_max_distance": 0.05,        // [m] ICP refinement after the trajectory alignment (null: skip)
+        "max_align_dt": 0.1,             // [s] max time gap between a frame and the ground-truth samples
+        "save_plots": true,              // evo trajectory plots
+        "save_point_clouds": false,      // aligned estimated and ground-truth clouds (.ply)
+    },
+}
