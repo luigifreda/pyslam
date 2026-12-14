@@ -147,7 +147,7 @@
 
 \begin{abstract}
 pySLAM is an open-source framework for Visual SLAM that supports monocular, stereo, and RGB-D cameras. The framework integrates a broad range of classical and learning-based local features, multiple loop closure strategies, depth prediction models, semantic segmentation and mapping, a volumetric reconstruction pipeline, and a unified interface to feed-forward multi-view 3D reconstruction models. Multiple camera models are supported. Its sparse SLAM core is implemented in both Python and C++, which lets users trade flexibility for speed without changing the rest of the pipeline.
-A unified dataset interface, automated evaluation scripts, and a regression test suite support reproducible experiments across more than fifteen dataset types. Designed for both beginners and experienced researchers, pySLAM emphasizes rapid prototyping, extensibility, and reproducibility, and encourages research that bridges traditional and deep learning-based approaches.
+A unified dataset interface, automated evaluation scripts, and a regression test suite support reproducible experiments across more than fifteen dataset types. We report the evaluation of three feature configurations of the Python SLAM pipeline on TUM RGB-D, EuRoC, and KITTI, and a preliminary study, still in progress, of which feed-forward reconstruction models run on a 12\,GB consumer GPU. In its first runs, on one TUM sequence, 8 of 15 model configurations run with 48 views of a TUM sequence, and running VGGT entirely in bf16 extends it from 8 to 48 views with the same pose accuracy at 8 views.
 This document\footnote{You may find an updated version of this document at:\\ \href{https://github.com/luigifreda/pyslam/blob/master/docs/tex/document.pdf}{github.com/luigifreda/pyslam/blob/master/docs/tex/document.pdf}} presents the architecture of the framework, its main components, and the tools it provides for evaluation and testing.
 \end{abstract}
 
@@ -181,9 +181,15 @@ Functionally, pySLAM supports the full visual SLAM pipeline with monocular, ster
 
 Beyond SLAM, pySLAM also provides a unified \textit{ScenefromViews} architecture for modern feed-forward inference of 3D scenes from multiple views. The module supports both pairwise models (DUSt3R\cite{wang2023dust3r}, MASt3R\cite{leroy2024grounding}) that process image pairs and perform global alignment, as well as multi-view models (Depth Anything V3\cite{depthanything3}, MV-DUSt3R\cite{tang2025mv}, VGGT\cite{wang2025vggt}, robust VGGT\cite{vggt_robust}, and Fast3R\cite{yang2025fast3r}) that process multiple views simultaneously in a single forward pass, the multi-view solver SOLV3R\cite{kwak2026solv3r}, and LoopMap\cite{pan2026loopmap}, a looped feed-forward Transformer with adaptive stopping. Sessions extend the same interface to views added over time, in an incremental or a streaming mode. This modular design enables flexible integration of diverse 3D reconstruction techniques while maintaining a consistent API across different model architectures.
 
-Together, these capabilities position pySLAM as a powerful research toolkit -- aiming to be a ``Swiss army knife`` for SLAM development, evaluation, and education. By streamlining reproducibility, supporting modular experimentation, and lowering the technical threshold for entry, pySLAM addresses some of the most persistent challenges in contemporary SLAM research.
+The contributions of this work are:
+\begin{itemize}
+\item a modular framework with two SLAM pipelines, an indirect (feature-based) pipeline with interchangeable Python and C++ cores and a C++ direct and semi-direct pipeline, whose components (local features, matchers, loop detectors, depth estimators, segmentation models, volumetric integrators) are selected through factories and configuration;
+\item a single interface to nine feed-forward multi-view reconstruction models, with sessions that extend it to views added over time;
+\item evaluation tools that run SLAM configurations over benchmark datasets, and that score the reconstruction models on poses, geometry, and GPU memory, reusing the same dataset loaders, ground-truth association, and trajectory alignment;
+\item an evaluation of three feature configurations of the Python pipeline on TUM RGB-D, EuRoC, and KITTI, and a preliminary study, still in progress, of the reconstruction models on a consumer GPU (Sect.~\ref{evaluating-slam}).
+\end{itemize}
 
-The remainder of this document is organized as follows. Section~\ref{main-features} summarizes the main features of the framework, and Section~\ref{related-work} relates pySLAM to prior SLAM systems and to the methods it integrates. Section~\ref{sec:architecture} describes the system architecture: the indirect (feature-based) pipeline and its main components, the direct and semi-direct pipeline, the C++ core, the camera models, and the Scene from Views module. Section~\ref{supported-components-and-models} lists the supported components and models. Section~\ref{evaluating-slam} presents the evaluation tools, the results obtained on TUM, EuRoC, and KITTI, an initial validation of the camera models on TUM-VI, and an evaluation of the Scene from Views models and sessions on a consumer GPU. Section~\ref{conclusions} concludes and outlines future work. Appendix~\ref{usage} describes how to run the main tools, Appendix~\ref{configuration} how to configure datasets and cameras, Appendix~\ref{visual-models-appendix} how to install the visual models and set their runtime options, and Appendix~\ref{testing} describes the automated test suite.
+The remainder of this document is organized as follows. Section~\ref{main-features} summarizes the main features of the framework, and Section~\ref{related-work} relates pySLAM to prior SLAM systems and to the methods it integrates. Section~\ref{sec:architecture} describes the system architecture: the indirect (feature-based) pipeline and its main components, the direct and semi-direct pipeline, the C++ core, the camera models, and the Scene from Views module. Section~\ref{supported-components-and-models} lists the supported components and models. Section~\ref{evaluating-slam} presents the evaluation tools, the results obtained on TUM, EuRoC, and KITTI, an initial validation of the camera models on TUM-VI, and a preliminary evaluation of the Scene from Views models and sessions on a consumer GPU. Section~\ref{conclusions} concludes and outlines future work. Appendix~\ref{usage} describes how to run the main tools, Appendix~\ref{configuration} how to configure datasets and cameras, Appendix~\ref{visual-models-appendix} how to install the visual models and set their runtime options, and Appendix~\ref{testing} describes the automated test suite.
 
 
 \section{Main Features}\label{main-features}
@@ -213,7 +219,7 @@ The remainder of this document is organized as follows. Section~\ref{main-featur
     \item Integration of
     \textbf{\protect\hyperlink{depth-prediction}{depth prediction models}}
     within the SLAM pipeline. These include DepthPro\cite{depthpro2023}, Depth Pro 2\cite{depthpro2_2026}, DepthAnythingV2\cite{depthanythingv2_2024}, DepthAnythingV3\cite{depthanything3},
-    RAFT-Stereo\cite{teed2021raft}, CREStereo\cite{li2022cres}, MASt3R\cite{master}, MVDUSt3R\cite{mvduster}, etc.
+    RAFT-Stereo\cite{teed2021raft}, CREStereo\cite{li2022cres}, MASt3R\cite{leroy2024grounding}, MVDUSt3R\cite{tang2025mv}, etc.
 
     \item A suite of segmentation models for
     \textbf{\protect\hyperlink{semantic-mapping-and-image-segmentation}{semantic understanding}} of
@@ -478,7 +484,7 @@ The Section~\ref{supported-global-descriptors-and-local-descriptor-aggregation-m
 
 \subsubsection{Depth Estimator}
 
-The diagram in Fig.~\ref{Fig:DepthEstimator} illustrates the architecture of the \textit{Depth Estimator} module. A central \texttt{depth\_estimator\_factory} creates instances of various depth estimation backends based on the selected \texttt{depth\_estimator\_type}, including both traditional and learning-based methods such as \texttt{DEPTH\_SGBM}\cite{hirschmuller2007stereo}, \texttt{DEPTH\_RAFT\_STEREO}\cite{teed2021raft}, \texttt{DEPTH\_ANYTHING\_V2}\cite{depthanythingv2_2024}, \texttt{DEPTH\_ANYTHING\_V3}\cite{depthanything3}, \texttt{DEPTH\_PRO}\cite{depthpro2023}, \texttt{DEPTH\_PRO\_2}\cite{depthpro2_2026}, \texttt{DEPTH\_MAST3R}\cite{master}, and \texttt{DEPTH\_MVDUST3R}\cite{mvduster}. The factory imports the selected implementation lazily, when it is constructed: importing the factory loads no estimator or thirdparty package.
+The diagram in Fig.~\ref{Fig:DepthEstimator} illustrates the architecture of the \textit{Depth Estimator} module. A central \texttt{depth\_estimator\_factory} creates instances of various depth estimation backends based on the selected \texttt{depth\_estimator\_type}, including both traditional and learning-based methods such as \texttt{DEPTH\_SGBM}\cite{hirschmuller2007stereo}, \texttt{DEPTH\_RAFT\_STEREO}\cite{teed2021raft}, \texttt{DEPTH\_ANYTHING\_V2}\cite{depthanythingv2_2024}, \texttt{DEPTH\_ANYTHING\_V3}\cite{depthanything3}, \texttt{DEPTH\_PRO}\cite{depthpro2023}, \texttt{DEPTH\_PRO\_2}\cite{depthpro2_2026}, \texttt{DEPTH\_MAST3R}\cite{leroy2024grounding}, and \texttt{DEPTH\_MVDUST3R}\cite{tang2025mv}. The factory imports the selected implementation lazily, when it is constructed: importing the factory loads no estimator or thirdparty package.
 
 Each estimator type instantiates a corresponding implementation (e.g., \texttt{DepthEstimatorSgbm}, \texttt{DepthEstimator\-Crestereo\-Megengine}, etc.), all inheriting from a common \texttt{DepthEstimator} interface. This base class encapsulates shared dependencies such as the \texttt{camera}, \texttt{device}, and \texttt{model} components, allowing for modular integration of heterogeneous depth estimation techniques across stereo, monocular, and multi-view pipelines.
 
@@ -873,7 +879,7 @@ able to work with all the
     \item \href{https://arxiv.org/abs/2404.19174}{XFeat} \cite{barroso2024xfeat}
     \item \href{https://arxiv.org/abs/2306.13643}{LightGlue} \cite{lindenberger2023lightglue}
     \item \href{https://arxiv.org/abs/2104.00680}{LoFTR} \cite{sun2021loftr}
-    \item \href{https://arxiv.org/abs/2406.09756}{MASt3R} \cite{master}
+    \item \href{https://arxiv.org/abs/2406.09756}{MASt3R} \cite{leroy2024grounding}
     \item \href{https://github.com/Parskatt/RoMa}{RoMa} and tiny-RoMa \cite{edstedt2024roma} (dense, detector-free)
 \end{itemize}
 
@@ -958,9 +964,9 @@ algorithm has been included as a classic reference approach.
 \item
   \href{https://arxiv.org/abs/2203.11483}{CREStereo} (Stereo) \cite{li2022cres}
 \item
-  \href{https://arxiv.org/abs/2406.09756}{MASt3R} (Monocular/Stereo) \cite{master}
+  \href{https://arxiv.org/abs/2406.09756}{MASt3R} (Monocular/Stereo) \cite{leroy2024grounding}
 \item
-  \href{https://arxiv.org/abs/2412.06974}{MV-DUSt3R} (Monocular/Stereo) \cite{mvduster}    
+  \href{https://arxiv.org/abs/2412.06974}{MV-DUSt3R} (Monocular/Stereo) \cite{tang2025mv}    
 \end{itemize}
 
 \hypertarget{supported-volumetric-mapping-methods}{%
@@ -1021,13 +1027,13 @@ Images}\label{supported-models-for-feed-forward-inference-of-3d-scenes-from-mult
   \href{https://arxiv.org/abs/2312.14132}{DUSt3R}\cite{wang2023dust3r}: Geometric 3D Vision
   Made Easy
 \item
-  \href{https://arxiv.org/abs/2406.09756}{MASt3R}\cite{master}: Grounding Image
+  \href{https://arxiv.org/abs/2406.09756}{MASt3R}\cite{leroy2024grounding}: Grounding Image
   Matching in 3D with MASt3R 
 \item
   \href{https://arxiv.org/abs/2511.10647}{Depth Anything V3}\cite{depthanything3}: Recovering
   the Visual Space from Any Views
 \item
-  \href{https://github.com/naver/mvdust3r}{MVDust3r}\cite{mvduster}: Multi-view DUSt3R
+  \href{https://github.com/naver/mvdust3r}{MVDust3r}\cite{tang2025mv}: Multi-view DUSt3R
   variant
 \item
   \href{https://github.com/facebookresearch/vggt}{VGGT}\cite{wang2025vggt}: Visual Geometry
@@ -1057,7 +1063,7 @@ The visual model catalog (Sect.~\ref{visual-model-catalog}) records the license 
 \hypertarget{evaluating-slam}{%
 \section{Experimental Evaluation}\label{evaluating-slam}}
 
-This section describes the tools pySLAM provides for evaluating SLAM configurations, reports results obtained with them on the TUM, EuRoC, and KITTI benchmarks, presents an initial validation of the camera models on TUM-VI, and evaluates the Scene from Views models and sessions on a consumer GPU.
+This section describes the tools pySLAM provides for evaluating SLAM configurations, reports results obtained with them on the TUM, EuRoC, and KITTI benchmarks, presents an initial validation of the camera models on TUM-VI, and evaluates the Scene from Views models and sessions on a consumer GPU. The last study is preliminary and still in progress: so far it covers one TUM sequence with up to 48 views (Sect.~\ref{scene-from-views-consumer-gpu-evaluation}).
 
 \hypertarget{run-a-slam-evaluation}{%
 \subsection{SLAM on TUM, EuRoC, and KITTI}\label{run-a-slam-evaluation}}
@@ -1076,6 +1082,10 @@ ground truth trajectory and other metrics.
 
 The results are reported in Sects.~\ref{tum-evaluation}, \ref{euroc-evaluation}, and \ref{kitti-evaluation}. For convenience, they are also available at this \href{https://github.com/luigifreda/pyslam/blob/master/docs/evaluations/evaluations.md}{link}. The evaluation uses commit \textit{f7c9a13} with the following presets: \texttt{baseline}, \texttt{root\_sift}, and \texttt{superpoint}, which correspond to local feature extractors \texttt{ORB2}, \texttt{root\_SIFT}, and \texttt{SuperPoint}, respectively.
 
+\paragraph{Protocol.} TUM RGB-D is run with RGB-D input, and EuRoC and KITTI with stereo input. Each preset is run five times on each sequence. The metrics are computed on the \textit{final} trajectory, saved after the whole sequence has been processed, against the ground truth associated by timestamp. The trajectory is aligned with an SE(3) transformation~\cite{umeyama1991least} (evo~\cite{grupp2017evo}): since all three benchmarks use metric input, the scale is not estimated. The tables report the ATE RMSE and the maximum ATE, in meters, and the percentage of frames in which tracking was lost. Each entry of a sequence is the mean over its five runs; a run that produced no metrics (e.g., because it crashed) is left out of the mean. The \textit{Average} row is the mean over all runs of all sequences, which equals the mean of the sequence rows when every run completed. The \textit{Std Dev} row is the population standard deviation over the same pooled runs. It therefore mixes the variation across sequences, which dominates, with the variation across repeated runs, and is not a measure of run-to-run repeatability. The presets differ in more than the local features: \texttt{baseline} uses ORB2 features with a DBoW3 loop detector, while \texttt{root\_sift} and \texttt{superpoint} use their features with an independent DBoW3 vocabulary (\texttt{DBOW3\_INDEPENDENT}). The tables therefore compare complete configurations, not the features in isolation.
+
+\paragraph{Coverage.} Commit \textit{f7c9a13} dates from April 2025. It predates the C++ core of Sect.~\ref{cpp-core} (added in December 2025) and the direct and semi-direct pipeline of Sect.~\ref{direct-slam} (November 2026), so these tables validate the Python implementation of the indirect pipeline only. The hardware of these runs was not recorded. The C++ core and the direct pipeline are covered by the regression tests of Appendix~\ref{testing}, which check correctness rather than accuracy on full benchmarks, and the only measured result for the direct pipeline so far is a single-sequence comparison of two ways of handling lens distortion on TUM \texttt{fr1} (repository documentation, \texttt{docs/direct\_slam.md}). A benchmark evaluation of both implementations, and a measured comparison of the speed of the Python and C++ cores, remain to be done.
+
 pySLAM saves both the \textit{online} and the \textit{final} trajectory estimates (Appendix~\ref{trajectory-saving}), whereas ORB-SLAM3 saves only the final ones, recorded after the whole dataset has been processed. This \href{https://github.com/anathonic/Trajectory-Comparison-ORB-SLAM3-pySLAM/blob/main/trajectories_comparison.ipynb}{notebook} compares the online trajectory of pySLAM with the final trajectory of ORB-SLAM3. In the GUI, the \texttt{Draw\ Ground\ Truth} button (Appendix~\ref{slam-gui}) plots the history of the Absolute Trajectory Error, so that both online and final errors can be followed up to the current time.
 
 
@@ -1085,7 +1095,7 @@ pySLAM saves both the \textit{online} and the \textit{final} trajectory estimate
 \begin{minipage}{\textwidth}
 \noindent
 \captionsetup{type=table}
-\captionof{table}{TUM: Table RMSE}\label{tab:tum_table_rmse}
+\captionof{table}{TUM RGB-D (RGB-D input): ATE RMSE [m] of the final trajectory after SE(3) alignment, mean over five runs per sequence. Average and Std Dev are over all runs of all sequences (see the protocol in Sect.~\ref{run-a-slam-evaluation}).}\label{tab:tum_table_rmse}
 
 \fontsize{7pt}{8pt}\selectfont
 
@@ -1113,7 +1123,7 @@ Best (Average) Metric & 0.04275 &  &  \\
 \begin{minipage}{\textwidth}
 \noindent
 \captionsetup{type=table}
-\captionof{table}{TUM: Table Max }\label{tab:tum_table_max}
+\captionof{table}{TUM RGB-D (RGB-D input): maximum ATE [m] of the final trajectory after SE(3) alignment, mean over five runs per sequence.}\label{tab:tum_table_max}
 
 
 
@@ -1144,7 +1154,7 @@ Best (Average) Metric & 0.20073 &  &  \\
 \begin{minipage}{\textwidth}
 \noindent
 \captionsetup{type=table}
-\captionof{table}{TUM: Table Percent Lost }\label{tab:tum_table_percent_lost}
+\captionof{table}{TUM RGB-D (RGB-D input): percentage of frames in which tracking was lost, mean over five runs per sequence.}\label{tab:tum_table_percent_lost}
 
 \fontsize{7pt}{8pt}\selectfont
 
@@ -1176,7 +1186,7 @@ Best (Average) Metric & 0.38314 &  &  \\
 \begin{minipage}{\textwidth}
 \noindent
 \captionsetup{type=table}
-\captionof{table}{EUROC: Table RMSE}\label{tab:euroc_table_rmse}
+\captionof{table}{EuRoC (stereo input): ATE RMSE [m] of the final trajectory after SE(3) alignment, mean over five runs per sequence. Average and Std Dev are over all runs of all sequences (see the protocol in Sect.~\ref{run-a-slam-evaluation}).}\label{tab:euroc_table_rmse}
 
 \fontsize{7pt}{8pt}\selectfont
 
@@ -1206,7 +1216,7 @@ Best (Average) Metric & 0.11613 &  &  \\
 \begin{minipage}{\textwidth}
 \noindent
 \captionsetup{type=table}
-\captionof{table}{EUROC: Table Max }\label{tab:euroc_table_max}
+\captionof{table}{EuRoC (stereo input): maximum ATE [m] of the final trajectory after SE(3) alignment, mean over five runs per sequence.}\label{tab:euroc_table_max}
 
 \fontsize{7pt}{8pt}\selectfont
 
@@ -1236,7 +1246,7 @@ Best (Average) Metric & 0.37961 &  &  \\
 \begin{minipage}{\textwidth}
 \noindent
 \captionsetup{type=table}
-\captionof{table}{EUROC: Table Percent Lost }\label{tab:euroc_table_percent_lost}
+\captionof{table}{EuRoC (stereo input): percentage of frames in which tracking was lost, mean over five runs per sequence.}\label{tab:euroc_table_percent_lost}
 
 \fontsize{7pt}{8pt}\selectfont
 
@@ -1271,7 +1281,7 @@ Best (Average) Metric & 0.03444 &  &  \\
 \begin{minipage}{\textwidth}
 \noindent
 \captionsetup{type=table}
-\captionof{table}{KITTI: Table RMSE}\label{tab:kitt_table_rmse}
+\captionof{table}{KITTI odometry (stereo input): ATE RMSE [m] of the final trajectory after SE(3) alignment, mean over five runs per sequence. Average and Std Dev are over all runs of all sequences (see the protocol in Sect.~\ref{run-a-slam-evaluation}).}\label{tab:kitt_table_rmse}
 
 \fontsize{7pt}{8pt}\selectfont
 
@@ -1303,7 +1313,7 @@ Best (Average) Metric & 5.01798 &  &  \\
 \begin{minipage}{\textwidth}
 \noindent
 \captionsetup{type=table}
-\captionof{table}{KITTI: Table Max }\label{tab:kitt_table_max}
+\captionof{table}{KITTI odometry (stereo input): maximum ATE [m] of the final trajectory after SE(3) alignment, mean over five runs per sequence.}\label{tab:kitt_table_max}
 
 \fontsize{7pt}{8pt}\selectfont
 
@@ -1335,7 +1345,7 @@ Best (Average) Metric & 8.86292 &  &  \\
 \begin{minipage}{\textwidth}
 \noindent
 \captionsetup{type=table}
-\captionof{table}{KITTI: Table Percent Lost }\label{tab:kitt_table_percent_lost}
+\captionof{table}{KITTI odometry (stereo input): percentage of frames in which tracking was lost, mean over five runs per sequence.}\label{tab:kitt_table_percent_lost}
 
 \fontsize{7pt}{8pt}\selectfont
 
@@ -1398,13 +1408,13 @@ These are exploratory measurements on a short segment, not a controlled benchmar
 The models of Sect.~\ref{scene-from-views} are evaluated in two settings: the reconstruction of a fixed set of views on a consumer GPU, with its memory and accuracy as the number of views grows (Sect.~\ref{scene-from-views-consumer-gpu-evaluation}), and sessions that receive the views of a sequence over time (Sect.~\ref{scene-from-views-sessions-evaluation}).
 
 \hypertarget{scene-from-views-consumer-gpu-evaluation}{%
-\subsubsection{Reconstruction on a Consumer GPU}\label{scene-from-views-consumer-gpu-evaluation}}
+\subsubsection{Reconstruction on a Consumer GPU (Preliminary)}\label{scene-from-views-consumer-gpu-evaluation}}
 
 Feed-forward reconstruction models are usually evaluated on data-centre GPUs with 40--80\,GB of memory. We measured which of the models of Sect.~\ref{scene-from-views} run on a consumer GPU, how their memory grows with the number of views, and what accuracy they reach within that budget. The evaluation is run by \texttt{main\_evaluation\_scene\_from\_views.py} with the configuration \texttt{evaluation\_tum\_consumer\_gpu.json}, and reuses the dataset loaders, the ground-truth association and the trajectory alignment of the SLAM evaluation (Sect.~\ref{evaluating-slam}).
 
 \paragraph{Hardware and software.} All runs used an NVIDIA RTX A3000 12\,GB Laptop GPU (Ampere, compute capability 8.6) that also drives the desktop, so that part of its memory is held by other processes; the memory free at the start of each run is measured and reported. Software: PyTorch 2.8.0 with CUDA 12.8, NVIDIA driver 620.73.04. Each configuration runs in its own process, so that every run starts on a GPU without memory left over by a previous model, and an out-of-memory error or a crash fails only that run. A run is stopped after one hour.
 
-\paragraph{Data.} We use two sequences of TUM RGB-D~\cite{sturm12iros} with motion-capture ground truth: \texttt{fr3\_long\_office\_household} (2488 frames, a loop around two desks) and \texttt{fr1\_desk} (573 frames, fast hand-held motion with motion blur). For $N \in \{8, 16, 24, 32, 48, 64\}$, the $N$ views are spread evenly over frames 30--2430 and 30--560, respectively. Every $N$ thus covers the same part of the scene, and only the density of the views changes. The ground-truth poses are interpolated at the image timestamps; frames with no ground-truth sample within 0.1\,s are dropped. The images are undistorted with the calibration of the sequence, and the methods receive them without intrinsics.
+\paragraph{Data.} The results reported here use the TUM RGB-D~\cite{sturm12iros} sequence \texttt{fr3\_long\_\allowbreak office\_\allowbreak household} (2488 frames, a loop around two desks), with motion-capture ground truth. For $N \in \{8, 16, 24, 32, 48\}$, the $N$ views are spread evenly over frames 30--2430. Every $N$ thus covers the same part of the scene, and only the density of the views changes. The ground-truth poses are interpolated at the image timestamps; frames with no ground-truth sample within 0.1\,s are dropped. The images are undistorted with the calibration of the sequence, and the methods receive them without intrinsics. The planned study also includes $N = 64$ and the sequence \texttt{fr1\_desk} (573 frames with both an image and a depth map, fast hand-held motion with motion blur, views over frames 30--560); these runs have not been made yet.
 
 \paragraph{Configurations.} Each method runs in its default configuration, and four in a memory-saving one as well. DUSt3R and MASt3R pair every view with every other view by default ($N(N-1)$ ordered pairs). The \textit{swin} variant pairs each view only with the views at most four positions away in the sequence, so the number of pairs grows linearly in $N$. VGGT and robust VGGT run by default with fp32 weights, the aggregator under bf16 autocast, and the prediction heads in fp32, as in the reference implementation. The \textit{bf16} variant casts the weights and the inputs to bf16, so that the heads also run in half precision. This halves the memory of the weights (about 5\,GB in fp32) and of the dense heads, at the cost of 8 bits of mantissa. LoopMap is also run with its memory-efficient inference, which computes attention in chunks. SOLV3R is run both on all views at once and as a streaming session (one view at a time, preset L8); the streaming poses are scored both at the end and as each view first receives them.
 
@@ -1414,24 +1424,88 @@ Feed-forward reconstruction models are usually evaluated on data-centre GPUs wit
 
 \paragraph{Geometry metrics.} The ground-truth point cloud is the union of the ground-truth depth maps of the $N$ views, back-projected with the ground-truth poses and limited to depths in $[0.1, 4]$\,m. The estimated cloud is mapped into the ground-truth frame by the Sim(3) transformation of the trajectory alignment, so that the geometry is scored in the gauge fixed by the poses. Estimated points farther than 10\,cm outside the bounding box of the ground truth are discarded, and both clouds are downsampled to 1\,cm voxels. We report the accuracy (mean distance from the estimated points to the ground truth), the completeness (mean distance from the ground truth to the estimate), the Chamfer distance (the mean of the two), and the F-score at 2 and 5\,cm~\cite{knapitsch2017tanks}. To separate the shape of the reconstruction from errors of its registration, the same metrics are also computed after a point-to-point ICP refinement with scale (5\,cm correspondence distance).
 
-% RESULTS: to be written from report_gpu.md, report.csv and plots/gpu_memory.pdf of the run of
-% evaluation_tum_consumer_gpu.json (no numbers until then):
-%  - Table tab:sfv_gpu_memory: peak process memory [GB] per configuration (rows) and N (columns), OOM entries
-%    as "> free memory", and the largest N each configuration ran with on both sequences.
-%  - Figure fig:sfv_gpu_memory: plots/gpu_memory.pdf.
-%  - Table tab:sfv_gpu_accuracy: ATE, AUC@30, Chamfer and F@5cm per configuration at a few N, both sequences.
-%  - Discussion: what fits on 12 GB and why (weights vs activations, pairwise graphs vs global attention),
-%    what bf16 / swin / memory-efficient inference costs in accuracy, and the limits of the study (two
-%    sequences, one frame set per N, a single cold run for the timings, one GPU).
+\paragraph{Coverage of the results.} The run reported here is partial: it was stopped after 75 of the 180 planned runs. It covers \texttt{fr3\_long\_office\_household} with $N \le 48$; the runs with $N = 64$ and the whole \texttt{fr1\_desk} sequence are still missing. All the numbers below are therefore single runs on one sequence, with one frame set per $N$.
+
+\paragraph{What fits on the GPU.} Table~\ref{tab:sfv_gpu_memory} and Fig.~\ref{fig:sfv_gpu_memory} give the peak memory of each configuration against $N$. The median memory free at the start of a run was 9.42\,GB of the 12\,GB. Two regimes appear. SOLV3R, MV-DUSt3R, VGGT in bf16, LoopMap, and Depth Anything V3 grow by 0.4--2.7\,GB from 8 to 48 views, and all of them run 48 views. The pairwise models and Fast3R grow steeply: with all pairs, DUSt3R stops at 8 views and MASt3R at 16, and Fast3R also stops at 16. Restricting the pairs to a sliding window extends DUSt3R to 24 views and MASt3R to 48, since the number of pairs becomes linear in $N$, while their global alignment still grows. In the default precision, the 4.68\,GB of fp32 weights alone leave VGGT room for only 8 views (9.33\,GB). Casting the whole network to bf16 halves the weights to 2.34\,GB and lets it run 48 views in 6.21\,GB, with the same pose accuracy at $N = 8$ (ATE 3.6\,cm and AUC@30 0.963 in both modes). Robust VGGT in bf16 stops at 16 views. It scores the frames in fp32 against the attention of an anchor frame over all tokens, and runs a second pass; the cost of each was not measured separately. LoopMap's memory-efficient inference gives identical results but saves no memory at these sizes (8.33 against 7.68\,GB at $N = 48$), since 4.27\,GB of its footprint are weights. System memory is a second limit: in a run with $N = 64$, the global alignment of DUSt3R over all 4032 ordered pairs used about 55\,GB of the 62\,GB of RAM before it was stopped.
+
+\begin{table}[!ht]
+\centering
+\caption{Peak GPU memory [GB] of the process (NVML, CUDA context included) on \texttt{fr3\_long\_office\_household}, against the number of views $N$, on an RTX A3000 12\,GB Laptop GPU with 9.42\,GB free at the start of a run (median). ``Weights'': memory allocated after the model was loaded. OOM: the run ran out of GPU memory, i.e., it needed more than the free memory. ``Max $N$'': the largest $N$ that ran. \textit{swin}: pairs only between views at most four apart; \textit{bf16}: weights, aggregator, and heads in bf16; \textit{memeff}: LoopMap's memory-efficient inference.}
+\label{tab:sfv_gpu_memory}
+\fontsize{8pt}{9.6pt}\selectfont
+\begin{tabular}{lrrrrrrr}
+\toprule
+Configuration & Weights & $N{=}8$ & 16 & 24 & 32 & 48 & Max $N$ \\
+\midrule
+SOLV3R streaming (L8) & 0.44 & 0.91 & 1.18 & 1.30 & 1.34 & 1.38 & 48 \\
+SOLV3R & 0.44 & 1.84 & 1.94 & 2.06 & 2.14 & 2.27 & 48 \\
+MV-DUSt3R & 2.04 & 4.36 & 4.44 & 4.53 & 4.62 & 4.78 & 48 \\
+VGGT bf16 & 2.34 & 5.16 & 5.37 & 5.61 & 5.76 & 6.21 & 48 \\
+LoopMap & 4.27 & 5.55 & 5.81 & 6.10 & 6.61 & 7.68 & 48 \\
+LoopMap memeff & 4.27 & 5.57 & 5.85 & 6.41 & 7.04 & 8.33 & 48 \\
+Depth Anything V3 & 1.53 & 6.10 & 6.64 & 7.13 & 7.62 & 8.81 & 48 \\
+MASt3R swin & 2.57 & 3.56 & 4.70 & 5.88 & 7.04 & 9.30 & 48 \\
+DUSt3R swin & 2.13 & 4.05 & 6.51 & 8.94 & OOM & OOM & 24 \\
+MASt3R & 2.57 & 3.77 & 6.97 & OOM & OOM & OOM & 16 \\
+Fast3R & 2.42 & 6.46 & 9.20 & OOM & OOM & OOM & 16 \\
+Robust VGGT bf16 & 2.34 & 6.02 & 8.91 & OOM & OOM & OOM & 16 \\
+DUSt3R & 2.13 & 4.49 & OOM & OOM & OOM & OOM & 8 \\
+VGGT & 4.68 & 9.33 & OOM & OOM & OOM & OOM & 8 \\
+Robust VGGT & 4.68 & 9.33 & OOM & OOM & OOM & OOM & 8 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.95\textwidth]{images_tex/sfv_gpu_memory.pdf}
+\caption{Peak GPU memory of the process against the number of views on \texttt{fr3\_long\_office\_household} (the data of Table~\ref{tab:sfv_gpu_memory}). Crosses mark the runs that ran out of memory, at the memory free when they started (dashed line); the dotted line is the memory of the GPU. The memory of the models that attend over all views at once, or solve one state per view, grows slowly; that of the pairwise models grows with the number of pairs.}
+\label{fig:sfv_gpu_memory}
+\end{figure}
+
+\paragraph{Accuracy.} Table~\ref{tab:sfv_gpu_accuracy} gives the pose and geometry metrics of the runs that fit. LoopMap is the most accurate: from 16 views on, its ATE is 0.6--0.7\,cm and its completeness 1.8--1.9\,cm. SOLV3R follows (ATE 1.8--2.2\,cm from 16 views) with by far the smallest footprint, and VGGT in bf16 and Depth Anything V3 reach 2.1--3.4\,cm from 16 views on. More views help the poses up to about 16--24 views, after which the ATE of these methods stays flat. The Chamfer distance does not improve with $N$: it stays at 3.7--6.1\,cm for every method in this group. For LoopMap and SOLV3R, it is dominated by the accuracy term, 6--9\,cm from the estimated points to the ground truth from 16 views on, while their completeness falls to 1.3--1.9\,cm. We attribute this to noisy and flying points at depth discontinuities in the estimates and to the 4\,m cut of the Kinect ground truth, but have not verified it. Streamed one view at a time, SOLV3R drifts as $N$ grows (ATE 3.6\,cm at $N=8$, 7.4\,cm at $N=48$, against 1.9\,cm for the one-shot solve), with about 60\% of its memory at $N = 48$. MV-DUSt3R breaks at $N = 48$ (ATE 92\,cm), although its geometry metrics remain reasonable.
+
+MASt3R, with and without the sliding window, and Fast3R are not in Table~\ref{tab:sfv_gpu_accuracy}: on this sequence their reconstructions fail at every $N$ that fits, with an ATE of the order of a metre. DUSt3R reconstructs the same views (ATE 4.2\,cm at $N = 8$), so the views themselves are not the obstacle, and a defect in the integration of these two models in pySLAM is the more likely cause; this is being investigated. Their memory figures in Table~\ref{tab:sfv_gpu_memory} may also change once it is fixed.
+
+\begin{table}[!ht]
+\centering
+\caption{Accuracy on \texttt{fr3\_long\_office\_household} against the number of views $N$: ATE RMSE after Sim(3) alignment, and Chamfer distance after the trajectory alignment (mean of accuracy and completeness), both in cm; F-score at 5\,cm and AUC@30 of the pairwise relative poses at $N = 8$ and $N = 48$. ``--'': out of GPU memory. MASt3R and Fast3R are omitted (see text).}
+\label{tab:sfv_gpu_accuracy}
+\fontsize{7.5pt}{9pt}\selectfont
+\begin{tabular}{lrrrrrrrrrrrrrr}
+\toprule
+& \multicolumn{5}{c}{ATE [cm]} & \multicolumn{5}{c}{Chamfer [cm]} & \multicolumn{2}{c}{F@5cm} & \multicolumn{2}{c}{AUC@30} \\
+\cmidrule(lr){2-6}\cmidrule(lr){7-11}\cmidrule(lr){12-13}\cmidrule(lr){14-15}
+Configuration & 8 & 16 & 24 & 32 & 48 & 8 & 16 & 24 & 32 & 48 & 8 & 48 & 8 & 48 \\
+\midrule
+LoopMap$^\ast$ & 1.9 & 0.7 & 0.7 & 0.6 & 0.7 & 3.7 & 4.0 & 3.8 & 5.6 & 5.0 & 0.89 & 0.87 & 0.96 & 0.97 \\
+SOLV3R & 3.5 & 2.1 & 2.2 & 1.8 & 1.9 & 4.1 & 3.9 & 3.7 & 4.8 & 4.3 & 0.82 & 0.90 & 0.95 & 0.96 \\
+SOLV3R streaming & 3.6 & 5.0 & 4.6 & 4.3 & 7.4 & 4.1 & 4.4 & 4.1 & 4.8 & 4.6 & 0.83 & 0.81 & 0.95 & 0.93 \\
+VGGT bf16 & 3.6 & 2.8 & 2.9 & 2.9 & 3.0 & 5.7 & 4.1 & 4.1 & 5.7 & 5.6 & 0.80 & 0.83 & 0.96 & 0.96 \\
+Depth Anything V3 & 3.9 & 3.4 & 2.4 & 2.1 & 2.7 & 5.9 & 6.1 & 5.5 & 6.1 & 5.9 & 0.80 & 0.83 & 0.97 & 0.95 \\
+VGGT & 3.6 & -- & -- & -- & -- & 4.6 & -- & -- & -- & -- & 0.80 & -- & 0.96 & -- \\
+Robust VGGT & 3.7 & -- & -- & -- & -- & 6.2 & -- & -- & -- & -- & 0.80 & -- & 0.96 & -- \\
+Robust VGGT bf16 & 3.6 & 2.8 & -- & -- & -- & 8.0 & 5.5 & -- & -- & -- & 0.79 & -- & 0.96 & -- \\
+DUSt3R & 4.2 & -- & -- & -- & -- & 6.4 & -- & -- & -- & -- & 0.81 & -- & 0.89 & -- \\
+DUSt3R swin & 12.1 & 8.7 & 5.6 & -- & -- & 7.6 & 4.3 & 4.1 & -- & -- & 0.66 & -- & 0.86 & -- \\
+MV-DUSt3R & 16.3 & 14.0 & 12.5 & 16.2 & 91.8 & 10.4 & 5.6 & 5.3 & 5.8 & 6.3 & 0.58 & 0.63 & 0.66 & 0.65 \\
+\bottomrule
+\multicolumn{15}{l}{$^\ast$ LoopMap with memory-efficient inference gives identical results.}
+\end{tabular}
+\end{table}
+
+\paragraph{Limitations.} These are single cold runs on one sequence, with one frame set per $N$, on one GPU model; the timings in the reports include CUDA warm-up and are not reported here. The runs on \texttt{fr1\_desk} and with $N = 64$, and the diagnosis of the MASt3R and Fast3R failures, are needed before the accuracy ranking can be generalized. Fast3R receives \texttt{dtype=torch.float32}, which its inference code does not recognize, so it runs under CUDA's default fp16 autocast; its memory is therefore that of mixed precision.
 
 \hypertarget{scene-from-views-sessions-evaluation}{%
 \subsubsection{Sessions on TUM}\label{scene-from-views-sessions-evaluation}}
 
-The sessions of Sect.~\ref{scene-from-views} were run on the full TUM RGB-D \texttt{fr1\_desk} sequence (20.4\,s, 9.4\,m of fast hand-held motion with motion blur), at 15\,Hz (every second frame, 307 frames) and at 5\,Hz (every sixth frame, 103 frames). Only the camera poses were scored: ATE RMSE against ground truth after a Sim(3) alignment of the camera centres. The online ATE uses the pose of each frame when it was first answered. All runs used an RTX A3000 12\,GB laptop GPU, one process per method; timings include pre- and post-processing and are indicative. Table~\ref{tab:sfv_sessions_tum} summarizes the results.
+The sessions of Sect.~\ref{scene-from-views} were run on the full TUM RGB-D \texttt{fr1\_desk} sequence (20.4\,s, 9.4\,m of fast hand-held motion with motion blur). Since the sessions take images only, they used all 613 RGB images of the sequence, sub-sampled to 15\,Hz (every second image, 307 frames) and to 5\,Hz (every sixth image, 103 frames); the 573 frames of Sect.~\ref{scene-from-views-consumer-gpu-evaluation} are the images that also have a depth map, which the geometry metrics need. The rates are those of the input: at 0.4--10\,s per frame (Table~\ref{tab:sfv_sessions_tum}), no configuration processes the frames as fast as they arrive. Only the camera poses were scored: ATE RMSE against ground truth after a Sim(3) alignment of the camera centres. The online ATE uses the pose of each frame when it was first answered. All runs used an RTX A3000 12\,GB laptop GPU, one process per method; timings include pre- and post-processing and are indicative. Table~\ref{tab:sfv_sessions_tum} summarizes the results.
 
 \begin{table}[!ht]
 \centering
-\caption{TUM \texttt{fr1\_desk}: Scene from Views sessions. ATE RMSE after Sim(3) alignment, with the maximum error in parentheses. \textit{BS}: generic \texttt{BufferedSession} ($a$ anchors, window $w$). OOM: out of memory on 12\,GB.}
+\caption{TUM \texttt{fr1\_desk}: Scene from Views sessions. ATE RMSE after Sim(3) alignment, with the maximum error in parentheses. \textit{BS}: generic \texttt{BufferedSession} ($a$ anchors, window $w$). ms/frame: wall-clock time per input frame, including pre- and post-processing. OOM: out of memory on 12\,GB.}
+% TODO: define the Rot. column (which rotation error, which alignment) and the VRAM column (PyTorch peak or
+% process peak): the script of this exploratory run is not in the repository, so they cannot be checked here.
 \label{tab:sfv_sessions_tum}
 \fontsize{8pt}{9.6pt}\selectfont
 \begin{tabular}{llrrrrr}
@@ -1460,7 +1534,9 @@ The native SOLV3R streaming session keeps its error flat over the sequence: with
 
 This document presented pySLAM, an open-source framework for visual SLAM that combines a sparse SLAM core, available in both Python and C++, and a C++ direct and semi-direct SLAM pipeline with interchangeable local features, loop detectors, depth estimators, semantic segmentation models, volumetric integrators, and feed-forward multi-view reconstruction models. A unified dataset interface, automated evaluation scripts, and a regression test suite make it possible to compare these components within a complete pipeline and across more than fifteen dataset types. The framework is intended as a research and teaching platform rather than a real-time system.
 
-Several directions remain open. Inertial and LiDAR measurements are not yet integrated. Object-level mapping is under development. For the camera models, wide fields of view beyond $180^\circ$ still need to be validated in initialization and Sim(3) estimation, and the native fisheye pipeline needs a full-sequence evaluation on TUM-VI and other fisheye datasets. For the Scene from Views sessions, the generic buffered session needs outlier rejection in its alignment, and the sessions remain to be evaluated as a front-end on SLAM keyframes.
+The experiments establish the following. On TUM RGB-D, EuRoC, and KITTI, the three feature configurations of the Python pipeline reach comparable accuracy: the averages of their ATE RMSE differ by at most 1.2\,cm on TUM, 1.0\,cm on EuRoC, and 0.6\,m on KITTI, which is within the spread across sequences. These configurations also differ in their loop detectors, so the comparison is between complete configurations. On a 12\,GB consumer GPU, the memory of the feed-forward reconstruction models, not their accuracy, decides which of them can be used beyond a few views: with all view pairs, DUSt3R and MASt3R stop at 8 and 16 views, and Fast3R stops at 16, while SOLV3R, LoopMap, Depth Anything V3, MV-DUSt3R, and VGGT in bf16 run 48 views; restricting the pairs to a sliding window extends DUSt3R to 24 views and MASt3R to 48. These GPU results are preliminary: they come from single runs on one TUM sequence. In these runs, LoopMap gave the most accurate poses (ATE below 1\,cm from 16 views) and SOLV3R the best trade-off between accuracy and memory; whether this ranking holds on other sequences remains to be seen.
+
+Several directions remain open. Inertial and LiDAR measurements are not yet integrated. Object-level mapping is under development. For the camera models, wide fields of view beyond $180^\circ$ still need to be validated in initialization and Sim(3) estimation, and the native fisheye pipeline needs a full-sequence evaluation on TUM-VI and other fisheye datasets. For the Scene from Views sessions, the generic buffered session needs outlier rejection in its alignment, and the sessions remain to be evaluated as a front-end on SLAM keyframes. The consumer-GPU study must be completed on \texttt{fr1\_desk} and with 64 views, and the failures of MASt3R and Fast3R on \texttt{fr3\_long\_office\_household} diagnosed. The C++ core and the direct pipeline need a benchmark evaluation of their own.
 
 %\hypertarget{Comparison pySLAM vs ORB-SLAM3}{%
 %\section{Comparison pySLAM vs ORB-SLAM3}\label{comparison-pySLAM-ORBSLAM3}}
@@ -1548,9 +1624,9 @@ A list of the frameworks that inspired or has been integrated into pySLAM are av
 %\item
 %  \href{https://github.com/muskie82/MonoGS}{MonoGS} \cite{MonoGS}
 %\item
-%  \href{https://github.com/naver/mast3r}{MASt3R} \cite{master}
+%  \href{https://github.com/naver/mast3r}{MASt3R} \cite{leroy2024grounding}
 %\item
-%  \href{https://github.com/facebookresearch/mvdust3r}{MV-DUSt3R} \cite{mvduster}
+%  \href{https://github.com/facebookresearch/mvdust3r}{MV-DUSt3R} \cite{tang2025mv}
 %\item
 %  Many thanks to \href{https://github.com/anathonic}{Anathonic} for
 %  adding the first version of the trajectory-saving feature and for the comparison notebook:

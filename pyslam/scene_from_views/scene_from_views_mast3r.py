@@ -162,6 +162,7 @@ class SceneFromViewsMast3r(SceneFromViewsBase):
             "shared_intrinsics",
             "subsample",
             "kinematic_mode",
+            "backend",  # sparse optimizer: "upstream" (default) or "pyslam"
             # Dense optimizer parameters
             "niter",
             "schedule",
@@ -204,8 +205,9 @@ class SceneFromViewsMast3r(SceneFromViewsBase):
         # Initialize optimizer based on config
         self._init_optimizer()
 
+        # the images of pySLAM are BGR: the model gets them in RGB, and the outputs are BGR again
         self.dust3r_preprocessor = Dust3rImagePreprocessor(
-            inference_size=inference_size, verbose=True
+            inference_size=inference_size, verbose=True, input_is_bgr=True
         )
 
     def _init_optimizer(self):
@@ -435,6 +437,8 @@ class SceneFromViewsMast3r(SceneFromViewsBase):
             rgb_imgs and isinstance(rgb_imgs[0], torch.Tensor)
         ):
             rgb_imgs = to_numpy(rgb_imgs)
+        # back to BGR, pySLAM's convention (the model got RGB, see Dust3rImagePreprocessor)
+        rgb_imgs = [np.ascontiguousarray(np.asarray(im)[..., ::-1]) for im in rgb_imgs]
 
         # Ensure pts3d and confs are numpy (they should already be converted in infer())
         if not isinstance(pts3d, (list, tuple)) or (pts3d and isinstance(pts3d[0], torch.Tensor)):

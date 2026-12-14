@@ -25,7 +25,6 @@ import torch
 
 from .torch import to_numpy
 
-
 # NOTE: some of the following functions have been adapted from https://github.com/naver/dust3r
 
 
@@ -93,10 +92,13 @@ def dust3r_preprocess_images(imgs_raw, size, square_ok=False, verbose=True):
 
 # Image processor for dust3r
 class Dust3rImagePreprocessor:
-    def __init__(self, inference_size=224, square_ok=False, verbose=True):
+    def __init__(self, inference_size=224, square_ok=False, verbose=True, input_is_bgr=False):
+        """input_is_bgr: the input images are BGR (pySLAM's convention, OpenCV): convert them
+        to RGB, which the DUSt3R-family models were trained on."""
         self.inference_size = inference_size
         self.square_ok = square_ok
         self.verbose = verbose
+        self.input_is_bgr = input_is_bgr
         self.metadata = {}
 
     # Resize input image so that its long side size is resized to "long_edge_size"
@@ -117,6 +119,8 @@ class Dust3rImagePreprocessor:
 
         H1, W1 = img_raw.shape[0:2]  # Original shape
         original_shape = (H1, W1)
+        if self.input_is_bgr and img_raw.ndim == 3 and img_raw.shape[2] == 3:
+            img_raw = cv2.cvtColor(img_raw, cv2.COLOR_BGR2RGB)
 
         if self.inference_size == 224:
             # Resize short side to 224 (then crop)

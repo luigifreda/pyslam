@@ -39,6 +39,33 @@ import pyslam.config as config
 config.cfg.set_lib("fast3r")
 
 
+def _fix_fast3r_curope_under_autocast():
+    """
+    Make Fast3R's CUDA RoPE work under autocast with recent PyTorch.
+
+    Fast3R runs inference under fp16/bf16 autocast, and its attention blocks call RoPE inside
+    torch.autocast(dtype=torch.float32). Older PyTorch rejected float32 for CUDA autocast and
+    disabled it, so the in-place cuRoPE kernel rotated the half-precision tokens directly.
+    PyTorch >= 2.x accepts it: custom_fwd(cast_inputs=torch.float32) then rotates an fp32 copy,
+    while cuRoPE2D.forward returns the original, unrotated tokens. The model then runs without
+    its 2D positional encoding and predicts degenerate point maps (all camera poses ~identity).
+    Here forward returns the tensor the autograd function produced, in the input dtype.
+    """
+    try:
+        from fast3r.croco.models.curope import curope2d
+    except Exception:
+        return  # the CUDA kernel is not built: Fast3R uses its pure PyTorch RoPE, which is fine
+    if getattr(curope2d.cuRoPE2D, "_pyslam_autocast_fix", False):
+        return
+
+    def forward(self, tokens, positions):
+        out = curope2d.cuRoPE2D_func.apply(tokens.transpose(1, 2), positions, self.base, self.F0)
+        return out.transpose(1, 2).to(tokens.dtype)
+
+    curope2d.cuRoPE2D.forward = forward
+    curope2d.cuRoPE2D._pyslam_autocast_fix = True
+
+
 class SceneFromViewsFast3r(SceneFromViewsBase):
     """
     Scene reconstruction using Fast3R (Fast3R: Towards 3D Reconstruction of 1000+ Images in One Forward Pass).
@@ -78,6 +105,8 @@ class SceneFromViewsFast3r(SceneFromViewsBase):
             self.device = torch.device(device)
 
         from fast3r.utils.checkpoint_utils import load_model
+
+        _fix_fast3r_curope_under_autocast()
 
         if checkpoint_dir is None:
             checkpoint_dir = "jedyang97/Fast3R_ViT_Large_512"
@@ -134,7 +163,6 @@ class SceneFromViewsFast3r(SceneFromViewsBase):
             rotate_clockwise_90=kwargs.get("rotate_clockwise_90", False),
             crop_to_landscape=kwargs.get("crop_to_landscape", False),
         )
-
 
         return processed_images
 

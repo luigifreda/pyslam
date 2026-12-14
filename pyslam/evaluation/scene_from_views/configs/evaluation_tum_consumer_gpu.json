@@ -7,6 +7,7 @@
 {
     "output_path": "tum_consumer_gpu",  // Relative to results/eval_scene_from_views_<date>/
     "job_timeout_s": 3600,              // A job (one method on one frame set) is stopped after this time
+    "job_max_ram_gb": 48,               // RAM cap of a job (systemd scope): over it, the job alone is killed (status oom_ram)
     "skip_existing": true,              // When re-running in an existing output folder (-o), skip the jobs already done
 
     "dataset_settings": {

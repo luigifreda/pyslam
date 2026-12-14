@@ -36,6 +36,29 @@ from .tsdf_postprocess import TSDFPostProcess
 from pyslam.utilities.torch import to_numpy
 
 
+def _upstream_sparse_ga_class():
+    """MASt3R's SparseGA, with the attributes pySLAM's callers expect (imshapes, device, the
+    subsample of the dense points, get_intrinsics)."""
+    from mast3r.cloud_opt.sparse_ga import SparseGA as UpstreamSparseGA
+
+    class _SparseGA(UpstreamSparseGA):
+        def __init__(self, *args, subsample=8, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.subsample = subsample
+            self.imshapes = [im.shape[:2] for im in self.imgs]
+            self.device = self.working_device
+
+        def get_dense_pts3d(self, clean_depth=True, subsample=None):
+            return super().get_dense_pts3d(
+                clean_depth=clean_depth, subsample=subsample or self.subsample
+            )
+
+        def get_intrinsics(self):
+            return torch.stack([torch.as_tensor(K) for K in self.intrinsics])
+
+    return _SparseGA
+
+
 class SparseSceneOptimizer(SceneOptimizerBase):
     """
     Wrapper class for MASt3r's sparse_scene_optimizer.
@@ -81,7 +104,13 @@ class SparseSceneOptimizer(SceneOptimizerBase):
                 - matching_conf_thr: Matching confidence threshold (default: 5.0)
                 - shared_intrinsics: Whether to use shared intrinsics (default: False)
                 - optim_level: Optimization level ('coarse', 'refine', 'refine+depth') (default: 'refine+depth')
-                - kinematic_mode: Kinematic chain mode ('mst', 'hclust-ward', etc.) (default: 'hclust-ward')
+                - kinematic_mode: Kinematic chain mode ('mst', 'hclust-ward', etc.) (default: 'mst')
+                - backend: 'upstream' (default): MASt3R's own canonical views, data condensation and
+                  sparse optimizer (mast3r.cloud_opt.sparse_ga); 'pyslam': pySLAM's modified copy
+                  in helpers/sparse_ga.py, which also initializes the poses from the pairwise
+                  predictions. On TUM fr3_long_office_household (8 views around the loop), the
+                  copy gave a median relative rotation error of 109 deg against 2.0 deg for
+                  upstream, so it is kept only for comparison.
 
         Returns:
             SceneOptimizerOutput: Unified output containing optimized scene and results
@@ -105,12 +134,12 @@ class SparseSceneOptimizer(SceneOptimizerBase):
 
         # Get optimizer parameters
         subsample = optimizer_kwargs.get("subsample", self.kwargs.get("subsample", 8))
-        
+
         # Check if adaptive scaling is enabled (default: True)
         adaptive_scaling = optimizer_kwargs.get(
             "adaptive_scaling", self.kwargs.get("adaptive_scaling", True)
         )
-        
+
         # Get base parameters from config or kwargs
         base_config = {
             "lr1": optimizer_kwargs.get("lr1", self.kwargs.get("lr1", 0.08)),
@@ -118,23 +147,29 @@ class SparseSceneOptimizer(SceneOptimizerBase):
             "lr2": optimizer_kwargs.get("lr2", self.kwargs.get("lr2", 0.02)),
             "niter2": optimizer_kwargs.get("niter2", self.kwargs.get("niter2", 300)),
         }
-        
+
         # Apply adaptive scaling if enabled and subsample != 8
         if adaptive_scaling and subsample != 8:
             adapted_config = adapt_config_for_subsample(base_config, subsample)
             if verbose:
-                print(f"[Sparse Scene Optimizer] Adaptive scaling enabled for subsample={subsample}")
-                print(f"  Original: lr1={base_config['lr1']:.4f}, niter1={base_config['niter1']}, "
-                      f"lr2={base_config['lr2']:.4f}, niter2={base_config['niter2']}")
-                print(f"  Adapted:  lr1={adapted_config['lr1']:.4f}, niter1={adapted_config['niter1']}, "
-                      f"lr2={adapted_config['lr2']:.4f}, niter2={adapted_config['niter2']}")
+                print(
+                    f"[Sparse Scene Optimizer] Adaptive scaling enabled for subsample={subsample}"
+                )
+                print(
+                    f"  Original: lr1={base_config['lr1']:.4f}, niter1={base_config['niter1']}, "
+                    f"lr2={base_config['lr2']:.4f}, niter2={base_config['niter2']}"
+                )
+                print(
+                    f"  Adapted:  lr1={adapted_config['lr1']:.4f}, niter1={adapted_config['niter1']}, "
+                    f"lr2={adapted_config['lr2']:.4f}, niter2={adapted_config['niter2']}"
+                )
             base_config = adapted_config
-        
+
         lr1 = base_config["lr1"]
         niter1 = base_config["niter1"]
         lr2 = base_config["lr2"]
         niter2 = base_config["niter2"]
-        
+
         matching_conf_thr = optimizer_kwargs.get(
             "matching_conf_thr", self.kwargs.get("matching_conf_thr", 5.0)
         )
@@ -145,8 +180,11 @@ class SparseSceneOptimizer(SceneOptimizerBase):
             "optim_level", self.kwargs.get("optim_level", "refine+depth")
         )
         kinematic_mode = optimizer_kwargs.get(
-            "kinematic_mode", self.kwargs.get("kinematic_mode", "hclust-ward")
+            "kinematic_mode", self.kwargs.get("kinematic_mode", "mst")
         )
+        backend = optimizer_kwargs.get("backend", self.kwargs.get("backend", "upstream"))
+        if backend not in ("upstream", "pyslam"):
+            raise ValueError(f"backend must be 'upstream' or 'pyslam', got {backend!r}")
         skip_fine = optimizer_kwargs.get(
             "skip_fine", False
         )  # Debug option to skip fine optimization
@@ -160,6 +198,24 @@ class SparseSceneOptimizer(SceneOptimizerBase):
         cache_dir = optimizer_input.cache_dir
 
         # Convert pair naming convention from dust3r to mast3r
+        if backend == "upstream":
+            return self._optimize_upstream(
+                filelist=filelist,
+                pairs=pairs,
+                pairs_output=pairs_output,
+                cache_dir=cache_dir,
+                subsample=subsample,
+                kinematic_mode=kinematic_mode,
+                shared_intrinsics=shared_intrinsics,
+                lr1=lr1,
+                niter1=niter1,
+                lr2=lr2,
+                niter2=0 if skip_fine else niter2,
+                opt_depth="depth" in optim_level,
+                matching_conf_thr=matching_conf_thr,
+                verbose=verbose,
+            )
+
         pairs_in = CanonicalViewUtils.convert_dust3r_pairs_naming(filelist, pairs)
 
         # Extract canonical pointmaps per image
@@ -256,6 +312,98 @@ class SparseSceneOptimizer(SceneOptimizerBase):
 
         from .scene_optimizer_io import SceneOptimizerOutput
 
+        return SceneOptimizerOutput(
+            scene=scene,
+            optimizer_type=self.optimizer_type,
+            additional_data={
+                "pairs_in": pairs_in,
+                "anchors": anchors,
+                "canonical_paths": canonical_paths,
+            },
+        )
+
+    def _optimize_upstream(
+        self,
+        filelist,
+        pairs,
+        pairs_output,
+        cache_dir,
+        subsample,
+        kinematic_mode,
+        verbose,
+        **optimizer_params,
+    ):
+        """The alignment of mast3r.cloud_opt.sparse_global_alignment, from the cached pairwise
+        predictions on (the forward pass is done by the caller)."""
+        from mast3r.cloud_opt.sparse_ga import (
+            compute_min_spanning_tree,
+            condense_data,
+            convert_dust3r_pairs_naming,
+            prepare_canonical_data,
+        )
+        from mast3r.cloud_opt.sparse_ga import sparse_scene_optimizer as upstream_optimizer
+
+        from .scene_optimizer_io import SceneOptimizerOutput
+
+        pairs_in = convert_dust3r_pairs_naming(filelist, pairs)
+        tmp_pairs, pairwise_scores, canonical_views, canonical_paths, preds_21 = (
+            prepare_canonical_data(
+                filelist,
+                pairs_output,
+                subsample,
+                cache_path=cache_dir,
+                mode="avg-angle",
+                device=self.device,
+            )
+        )
+        imsizes, pps, base_focals, core_depth, anchors, corres, corres2d, preds_21 = condense_data(
+            filelist, tmp_pairs, canonical_views, preds_21, torch.float32
+        )
+        if kinematic_mode == "mst":
+            mst = compute_min_spanning_tree(pairwise_scores)
+        elif kinematic_mode.startswith("hclust"):
+            # the hierarchical-clustering tree of MASt3R's demo code
+            _, linkage = kinematic_mode.split("-")
+            n_patches = (imsizes // subsample).prod(dim=1).to(pairwise_scores.device)
+            max_n_corres = 3 * torch.minimum(n_patches[:, None], n_patches[None, :])
+            pws = (pairwise_scores.clone() / max_n_corres).clip(max=1)
+            pws.fill_diagonal_(1)
+            pws = to_numpy(pws)
+            Z = sch.linkage(squareform(np.where(pws, 1 - pws, 2)), method=linkage)
+            tree = np.eye(len(filelist))
+            new_to_old_nodes = {i: i for i in range(len(filelist))}
+            for i, (a, b) in enumerate(Z[:, :2].astype(int)):
+                a, b = new_to_old_nodes[a], new_to_old_nodes[b]
+                tree[a, b] = tree[b, a] = 1
+                best = a if pws[a].sum() > pws[b].sum() else b
+                new_to_old_nodes[len(filelist) + i] = best
+                pws[best] = np.maximum(pws[a], pws[b])
+            mst = compute_min_spanning_tree(torch.from_numpy(tree))
+        else:
+            raise ValueError(f"bad {kinematic_mode=}")
+
+        imgs, res_coarse, res_fine = upstream_optimizer(
+            filelist,
+            subsample,
+            imsizes,
+            pps,
+            base_focals,
+            core_depth,
+            anchors,
+            corres,
+            corres2d,
+            preds_21,
+            canonical_paths,
+            mst,
+            cache_path=cache_dir,
+            device=self.device,
+            dtype=torch.float32,
+            verbose=verbose,
+            **optimizer_params,
+        )
+        scene = _upstream_sparse_ga_class()(
+            imgs, pairs_in, res_fine or res_coarse, anchors, canonical_paths, subsample=subsample
+        )
         return SceneOptimizerOutput(
             scene=scene,
             optimizer_type=self.optimizer_type,

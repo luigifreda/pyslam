@@ -121,6 +121,9 @@ class SceneFromViewsEvaluationManager:
             )
         self.output_path = os.path.abspath(output_path)
         self.job_timeout_s = self.json_data.get("job_timeout_s", 3600)
+        # RAM cap of a job (None: no cap): a job over it is killed alone (status oom_ram), instead
+        # of the system's out-of-memory killer taking the other processes down with it
+        self.job_max_ram_gb = self.json_data.get("job_max_ram_gb", None)
         self.skip_existing = self.json_data.get("skip_existing", True)
         if not just_create_report:
             os.makedirs(self.output_path, exist_ok=True)
@@ -187,7 +190,7 @@ class SceneFromViewsEvaluationManager:
                 json.dump(job, f, indent=4)
             log_path = os.path.join(job["output_dir"], "log.txt")
             Printer.blue(f"[{k + 1}/{len(jobs)}] {name} (log: {log_path})")
-            command = [
+            command = self._ram_cap_prefix() + [
                 sys.executable,
                 "-O",
                 "-m",
@@ -218,10 +221,36 @@ class SceneFromViewsEvaluationManager:
                 self._write_status(
                     job, metrics_path, status, f"timeout after {self.job_timeout_s} s"
                 )
+            elif status is None and self.job_max_ram_gb and returncode in (-9, 137):
+                status = "oom_ram"  # killed by the RAM cap (SIGKILL)
+                self._write_status(
+                    job,
+                    metrics_path,
+                    status,
+                    f"killed: needs more than the RAM cap of {self.job_max_ram_gb} GB",
+                )
             elif status is None:  # the process died before writing its metrics (e.g. a segfault)
                 status = "crashed"
                 self._write_status(job, metrics_path, status, f"exit code {returncode}")
             (Printer.green if status == "ok" else Printer.red)(f"\t status: {status}")
+
+    def _ram_cap_prefix(self):
+        """The command prefix that runs a job in its own systemd scope with the RAM cap."""
+        if not self.job_max_ram_gb:
+            return []
+        if shutil.which("systemd-run") is None:
+            Printer.orange("systemd-run not found: the jobs run without the RAM cap")
+            return []
+        return [
+            "systemd-run",
+            "--user",
+            "--scope",
+            "--quiet",
+            "-p",
+            f"MemoryMax={self.job_max_ram_gb}G",
+            "-p",
+            "MemorySwapMax=0",
+        ]
 
     @staticmethod
     def _read_status(metrics_path):
@@ -309,7 +338,11 @@ class SceneFromViewsEvaluationManager:
                 "runs": len(group),
                 "ok": len(ok),
                 "oom": len(oom),
-                "other_failures": len(group) - len(ok) - len(oom),
+                "oom_ram": int((group["status"] == "oom_ram").sum()),
+                "other_failures": len(group)
+                - len(ok)
+                - len(oom)
+                - int((group["status"] == "oom_ram").sum()),
                 "gpu_model_memory_gb": group.get(
                     "gpu_model_memory_gb", pd.Series(dtype=float)
                 ).max(),
@@ -328,6 +361,8 @@ class SceneFromViewsEvaluationManager:
             }
             if row["oom"]:
                 row["fits"] = "no (out of memory)"
+            elif row["oom_ram"]:
+                row["fits"] = "no (out of system RAM)"
             elif row["other_failures"]:
                 row["fits"] = "failed" if not row["ok"] else "partly failed"
             else:
@@ -375,12 +410,16 @@ class SceneFromViewsEvaluationManager:
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
 
-        fig, ax = plt.subplots(figsize=(7.5, 4.5))
+        import textwrap
+
+        fig, ax = plt.subplots(figsize=(8.5, 4.8))
+        cmap = plt.get_cmap("tab20")
+        markers = "osD^vP*Xh<>"
         for k, (method, group) in enumerate(df.groupby("method_label")):
-            color = f"C{k % 10}"
+            color, marker = cmap(k % 20), markers[k % len(markers)]
             ok = group[group["status"] == "ok"].groupby("num_views")["gpu_process_peak_gb"].max()
             if len(ok):
-                ax.plot(ok.index, ok.values, marker="o", color=color, label=method)
+                ax.plot(ok.index, ok.values, marker=marker, color=color, label=method)
             oom = group[group["status"] == "oom"]
             if len(oom) and "gpu_free_memory_at_start_gb" in oom:
                 bound = oom.groupby("num_views")["gpu_free_memory_at_start_gb"].min()
@@ -401,7 +440,7 @@ class SceneFromViewsEvaluationManager:
                 color="gray",
                 ls="--",
                 lw=1,
-                label="free at start",
+                label="free at start (x: out of memory)",
             )
         if "gpu_total_memory_gb" in df.columns and df["gpu_total_memory_gb"].notna().any():
             ax.axhline(
@@ -409,9 +448,9 @@ class SceneFromViewsEvaluationManager:
             )
         ax.set_xlabel("number of views")
         ax.set_ylabel("peak GPU memory of the process [GB]")
-        ax.set_title(header, fontsize=7)
+        ax.set_title("\n".join(textwrap.wrap(header, 110)), fontsize=7)
         ax.grid(alpha=0.3)
-        ax.legend(fontsize=7, ncol=2)
+        ax.legend(fontsize=7, loc="center left", bbox_to_anchor=(1.01, 0.5))
         fig.tight_layout()
         plot_dir = os.path.join(self.output_path, "plots")
         os.makedirs(plot_dir, exist_ok=True)

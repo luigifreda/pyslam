@@ -174,8 +174,9 @@ class SceneFromViewsMvdust3r(SceneFromViewsBase):
         self.inference_size = inference_size
         self.min_conf_thr = min_conf_thr
 
+        # the images of pySLAM are BGR: the model gets them in RGB, and the outputs are BGR again
         self.dust3r_preprocessor = Dust3rImagePreprocessor(
-            inference_size=inference_size, verbose=True
+            inference_size=inference_size, verbose=True, input_is_bgr=True
         )
 
     def preprocess_images(self, images: List[np.ndarray], **kwargs) -> List:
@@ -267,7 +268,8 @@ class SceneFromViewsMvdust3r(SceneFromViewsBase):
         _, h, w = output["pred1"]["rgb"].shape[0:3]
         rgb_imgs = [output["pred1"]["rgb"][0]] + [x["rgb"][0] for x in output["pred2s"]]
         for i in range(len(rgb_imgs)):
-            rgb_imgs[i] = (rgb_imgs[i] + 1) / 2
+            # back to BGR, pySLAM's convention (the model got RGB, see Dust3rImagePreprocessor)
+            rgb_imgs[i] = ((rgb_imgs[i] + 1) / 2).flip(-1)
 
         pts3d = [output["pred1"]["pts3d"][0]] + [
             x["pts3d_in_other_view"][0] for x in output["pred2s"]

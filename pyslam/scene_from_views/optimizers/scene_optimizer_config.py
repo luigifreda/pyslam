@@ -87,8 +87,12 @@ DEFAULT_SPARSE_OPTIMIZER_CONFIG: Dict[str, Any] = {
     # optim_level: "coarse" (niter2=0), "refine" (no depth), "refine+depth" (full optimization).
     # "refine" seems to work the best so far. "refine+depth" is adding noise to the depth maps.
     "optim_level": "refine",
-    # kinematic_mode: "mst" (faster) or "hclust-ward" (more robust, recommended for subsample=4).
-    "kinematic_mode": "hclust-ward",
+    # kinematic_mode: "mst" (MASt3R's default) or "hclust-ward" (hierarchical clustering).
+    "kinematic_mode": "mst",
+    # backend: "upstream" (MASt3R's own alignment code) or "pyslam" (pySLAM's modified copy in
+    # helpers/sparse_ga.py, kept for comparison: it failed on wide-baseline views, see
+    # SparseSceneOptimizer.optimize).
+    "backend": "upstream",
     # adaptive_scaling: Auto-adjust lr/iterations for different subsample (experimental, manual tuning may be needed).
     "adaptive_scaling": True,
 }

@@ -181,8 +181,9 @@ class SceneFromViewsDust3r(SceneFromViewsBase):
         # Initialize optimizer based on config
         self._init_optimizer()
 
+        # the images of pySLAM are BGR: the model gets them in RGB, and the outputs are BGR again
         self.dust3r_preprocessor = Dust3rImagePreprocessor(
-            inference_size=inference_size, verbose=verbose
+            inference_size=inference_size, verbose=verbose, input_is_bgr=True
         )
 
     def _init_optimizer(self):
@@ -579,6 +580,8 @@ class SceneFromViewsDust3r(SceneFromViewsBase):
             pts3d = scene.get_pts3d()  # List of [h, w, 3] point clouds
             rgb_imgs = scene.imgs  # List of [h, w, 3] RGB images
             confs = scene.im_conf  # List of [h, w] confidence maps
+        # back to BGR, pySLAM's convention (the model got RGB, see Dust3rImagePreprocessor)
+        rgb_imgs = [np.ascontiguousarray(np.asarray(to_numpy(im))[..., ::-1]) for im in rgb_imgs]
 
         cams2world = scene.get_im_poses()  # [n, 4, 4] camera poses
         focals = scene.get_focals()  # [n] focal lengths
