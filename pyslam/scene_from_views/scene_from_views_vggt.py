@@ -18,6 +18,7 @@
 """
 
 import contextlib
+import warnings
 
 import cv2
 import numpy as np
@@ -25,7 +26,7 @@ import torch
 from typing import List, Optional
 import trimesh
 
-from .scene_from_views_base import SceneFromViewsBase, SceneFromViewsResult
+from .scene_from_views_base import SceneFromViewsBase, SceneFromViewsResult, image_to_rgb
 from pyslam.utilities.dust3r import convert_mv_output_to_geometry
 from pyslam.utilities.torch import (
     floating_tensors_to,
@@ -70,7 +71,7 @@ class SceneFromViewsVggt(SceneFromViewsBase):
             prediction_mode: Prediction mode ('Pointmap Regression' or 'Depthmap Regression')
             mask_black_bg: Whether to mask out black background
             mask_white_bg: Whether to mask out white background
-            mask_sky: Whether to apply sky segmentation masks
+            mask_sky: Not implemented (gives a warning, the sky is kept)
             precision: 'amp' (default: fp32 weights, the aggregator under bf16/fp16 autocast,
                 the heads in fp32), 'fp32', or 'bf16'/'fp16' (weights, aggregator and heads in
                 half precision: about half the weight and head memory of 'amp'), see
@@ -126,19 +127,7 @@ class SceneFromViewsVggt(SceneFromViewsBase):
         target_size = kwargs.get("target_size", 518)
 
         for img in images:
-            # Convert BGR to RGB
-            if img.ndim == 3:
-                img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-
-            # Handle alpha channel
-            if img.shape[-1] == 4:
-                b, g, r, a = cv2.split(img)
-                alpha = a.astype(np.float32) / 255.0
-                rgb = cv2.merge((r, g, b)).astype(np.float32) / 255.0
-                white = np.ones_like(rgb)
-                img = alpha[..., None] * rgb + (1 - alpha[..., None]) * white
-            else:
-                img = img.astype(np.float32) / 255.0
+            img = image_to_rgb(img).astype(np.float32) / 255.0
 
             h, w = img.shape[:2]
 
@@ -340,7 +329,7 @@ class SceneFromViewsVggt(SceneFromViewsBase):
         if images_pred.ndim == 4 and images_pred.shape[1] == 3:
             images_pred = np.transpose(images_pred, (0, 2, 3, 1))
 
-        # Convert BGR to RGB
+        # RGB -> BGR, pySLAM's convention
         images_pred = images_pred[..., ::-1]
 
         camera_matrices = predictions["extrinsic"]  # (S, 3, 4)
@@ -348,23 +337,22 @@ class SceneFromViewsVggt(SceneFromViewsBase):
 
         # Optional sky masking
         if mask_sky:
-            # Sky masking would require additional dependencies
-            # For now, skip it
-            pass
+            warnings.warn("VGGT: mask_sky is not implemented, the sky is kept")
 
         # Per-frame confidence maps and masks
         confs = [pred_world_points_conf[i] for i in range(S)]
         masks = [c > np.percentile(c, conf_thres) for c in confs]
 
         # Optional background masking
+        images_255 = images_pred * 255.0  # the thresholds below are on a [0, 255] scale
         if mask_black_bg:
-            black_mask = [img.sum(axis=-1) >= 16 for img in images_pred]
+            black_mask = [img.sum(axis=-1) >= 16 for img in images_255]
             masks = [m & b for m, b in zip(masks, black_mask)]
 
         if mask_white_bg:
             white_mask = [
                 ~((img[..., 0] > 240) & (img[..., 1] > 240) & (img[..., 2] > 240))
-                for img in images_pred
+                for img in images_255
             ]
             masks = [m & w for m, w in zip(masks, white_mask)]
 
@@ -429,7 +417,6 @@ class SceneFromViewsVggt(SceneFromViewsBase):
         processed_images_list = []
         for img in images_pred:
             img_processed = (img * 255).astype(np.uint8)
-            # img_processed = cv2.cvtColor(img_processed, cv2.COLOR_RGB2BGR)
             processed_images_list.append(img_processed)
 
         # Create per-view point clouds

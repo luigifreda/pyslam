@@ -388,6 +388,34 @@ def test_solv3r_incremental_session_keeps_the_first_gauge(solv3r_rec):
     assert isinstance(rec.create_session("incremental", native=False), BufferedSession)
 
 
+def test_solv3r_incremental_session_refine_calls(solv3r_rec):
+    _, rec = solv3r_rec
+    session = rec.create_session("incremental", calls=2)
+    session.add_views([_image(0), _image(1)])
+    steps = rec.model.steps
+    assert session.refine(0) == []  # no solver call, no update
+    assert rec.model.steps == steps
+    assert session.refine() == [0, 1]  # default: the calls of the session, not of the wrapper
+    assert rec.model.steps == steps + 2
+
+
+def test_solv3r_incremental_session_failed_update_can_be_retried(solv3r_rec, monkeypatch):
+    _, rec = solv3r_rec
+    session = rec.create_session("incremental", calls=2)
+    session.add_views([_image(0), _image(1)])
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("out of memory")
+
+    with monkeypatch.context() as m:
+        m.setattr(rec, "_solve", fail)
+        with pytest.raises(RuntimeError):
+            session.add_views([_image(2)], view_ids=[2])
+    assert session._order == [0, 1] and len(session._images) == 2  # the solve is unchanged
+    assert session.add_views([_image(2)], view_ids=[2]) == [2]
+    assert session.result().view_ids == [0, 1, 2]
+
+
 # ---------------------------------------------------------------------------
 # SOLV3R with the released weights (GPU)
 # ---------------------------------------------------------------------------

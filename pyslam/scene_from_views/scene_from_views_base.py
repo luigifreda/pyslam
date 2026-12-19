@@ -17,9 +17,19 @@
 * along with PYSLAM. If not, see <http://www.gnu.org/licenses/>.
 """
 
+import cv2
 import numpy as np
 from typing import List, Optional, Tuple
 import trimesh
+
+
+def image_to_rgb(image: np.ndarray) -> np.ndarray:
+    """BGR (pySLAM's convention, OpenCV), BGRA or gray image -> 3-channel RGB. Alpha is dropped."""
+    if image.ndim == 2 or image.shape[2] == 1:
+        return cv2.cvtColor(image, cv2.COLOR_GRAY2RGB)
+    if image.shape[2] == 4:
+        return cv2.cvtColor(image, cv2.COLOR_BGRA2RGB)
+    return cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
 
 
 def depth_from_world_points(
@@ -30,7 +40,8 @@ def depth_from_world_points(
 
     Args:
         pts3d_world: [H, W, 3] (or [H*W, 3]) points in world coordinates
-        cam2world: [4, 4] camera-to-world pose of the view
+        cam2world: [4, 4] camera-to-world pose of the view (rigid: its rotation must be
+            orthonormal, so a Sim(3) matrix with a scale is not valid)
         mask: Optional [H, W] boolean mask; depth is 0 outside the mask
 
     Returns:
@@ -170,7 +181,7 @@ class SceneFromViewsBase:
         4. Optionally apply scene optimizer as post-processing
 
         Args:
-            images: List of input images (BGR or RGB format, numpy arrays)
+            images: List of input images (BGR, pySLAM's convention, numpy arrays)
             as_pointcloud: If True, return point cloud; if False, return mesh
             **kwargs: Additional reconstruction parameters (model-specific):
                 - optimizer: Optional SceneOptimizerBase instance for post-processing
@@ -187,6 +198,9 @@ class SceneFromViewsBase:
     def _reconstruct(
         self, images: List[np.ndarray], as_pointcloud: bool = True, **kwargs
     ) -> SceneFromViewsResult:
+        if len(images) == 0:
+            raise ValueError("no images")
+
         # Step 1: Preprocess images
         processed_images = self.preprocess_images(images, **kwargs)
 

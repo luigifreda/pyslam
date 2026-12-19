@@ -17,14 +17,13 @@
 * along with PYSLAM. If not, see <http://www.gnu.org/licenses/>.
 """
 
-import cv2
 import numpy as np
 import torch
 from typing import List, Optional
 import trimesh
 import os
 
-from .scene_from_views_base import SceneFromViewsBase, SceneFromViewsResult
+from .scene_from_views_base import SceneFromViewsBase, SceneFromViewsResult, image_to_rgb
 from pyslam.utilities.depth import depth2pointcloud, PointCloud, filter_shadow_points
 from pyslam.utilities.dust3r import convert_mv_output_to_geometry
 from pyslam.utilities.geometry import inv_poseRt
@@ -33,6 +32,14 @@ from pyslam.utilities.geometry import inv_poseRt
 kScriptPath = os.path.realpath(__file__)
 kScriptFolder = os.path.dirname(kScriptPath)
 kRootFolder = kScriptFolder + "/../.."
+
+
+def world_points_from_depth(depth, K, Twc):
+    """[H, W, 3] world points of a camera-frame depth map (pinhole K, camera-to-world Twc)."""
+    v, u = np.indices(depth.shape)
+    x = (u - K[0, 2]) * depth / K[0, 0]
+    y = (v - K[1, 2]) * depth / K[1, 1]
+    return np.stack([x, y, depth], axis=-1) @ Twc[:3, :3].T + Twc[:3, 3]
 
 
 class SceneFromViewsDepthAnythingV3(SceneFromViewsBase):
@@ -81,10 +88,7 @@ class SceneFromViewsDepthAnythingV3(SceneFromViewsBase):
             images: List of input images
             **kwargs: Additional preprocessing parameters (not used for this model)
         """
-        return [
-            cv2.cvtColor(img, cv2.COLOR_BGR2RGB) if img.ndim == 3 and img.shape[2] == 3 else img
-            for img in images
-        ]
+        return [image_to_rgb(img) for img in images]
 
     def infer(self, processed_images: List[np.ndarray], **kwargs):
         """
@@ -238,11 +242,16 @@ class SceneFromViewsDepthAnythingV3(SceneFromViewsBase):
                     all_colors = np.concatenate([pc.colors for pc in valid_point_clouds], axis=0)
                     global_point_cloud = trimesh.PointCloud(vertices=all_points, colors=all_colors)
                 else:
-                    # Create mesh from point clouds (simplified - could be improved)
-                    # For now, we'll create a point cloud and let trimesh handle it
-                    all_points = np.concatenate([pc.points for pc in valid_point_clouds], axis=0)
-                    all_colors = np.concatenate([pc.colors for pc in valid_point_clouds], axis=0)
-                    global_point_cloud = trimesh.PointCloud(vertices=all_points, colors=all_colors)
+                    # One triangle mesh per view from its depth map, as the other backends
+                    masks = [np.isfinite(d) & (d > 0) for d in depth_predictions_list]
+                    pts3d = [
+                        world_points_from_depth(d, K, Twc)
+                        for d, K, Twc in zip(
+                            depth_predictions_list, intrinsics_list, camera_poses_list
+                        )
+                    ]
+                    imgs = [img.astype(np.float32) / 255.0 for img in processed_images_list]
+                    _, global_mesh = convert_mv_output_to_geometry(imgs, pts3d, masks, False)
 
         return SceneFromViewsResult(
             global_point_cloud=global_point_cloud,

@@ -53,8 +53,7 @@ This directory contains the implementation of the `scene_from_views` factory, wh
     - [Basic Usage](#basic-usage)
     - [Using Dense Scene Optimizer with Dust3r](#using-dense-scene-optimizer-with-dust3r)
     - [Using Sparse Scene Optimizer with MASt3r](#using-sparse-scene-optimizer-with-mast3r)
-    - [Using Optimizer as Post-Processing](#using-optimizer-as-post-processing)
-    - [Using Optimizer in reconstruct() call](#using-optimizer-in-reconstruct-call)
+    - [Using an Optimizer as Post-Processing](#using-an-optimizer-as-post-processing)
     - [Using VGGT Robust with outlier rejection](#using-vggt-robust-with-outlier-rejection)
     - [Using FAST3R for large-scale reconstruction](#using-fast3r-for-large-scale-reconstruction)
     - [Using sessions: incremental and streaming reconstruction](#using-sessions-incremental-and-streaming-reconstruction)
@@ -249,7 +248,7 @@ result = session.result()                               # SceneFromViewsResult, 
 | `Solv3rIncrementalSession` | SOLV3R | yes | no | yes |
 | `Solv3rStreamingSession` | SOLV3R | yes | yes | no |
 
-`BufferedSession` re-runs `reconstruct()` on the buffered views (incremental) or on the anchors plus the `window` latest views (streaming), then aligns the run. Its parameters: `anchors=1`, `window=11` (12 views per run; more anchors can break the run once the camera has moved away from them, see the TUM results below), `min_views=1` (use 2 for pairwise models), `align=True`, `keep_dense=True` (False keeps only the pose and intrinsics of the views that left the window), `as_pointcloud=True`; other keyword arguments go to `reconstruct()` (e.g. `optimizer`). A model's `reconstruct()` must return one estimate per input view, in input order.
+`BufferedSession` re-runs `reconstruct()` on the buffered views (incremental) or on the anchors plus the `window` latest views (streaming), then aligns the run. Its parameters: `anchors=1`, `window=11` (12 views per run; more anchors can break the run once the camera has moved away from them, see the TUM results below), `min_views=1` (use 2 for pairwise models), `align=True`, `keep_dense=True` (False keeps only the pose and intrinsics of the views that left the window), `as_pointcloud=True`; other keyword arguments go to `reconstruct()` (e.g. `optimizer`). A model's `reconstruct()` must return one estimate per input view, in input order, or say which views it kept in `result.survivor_indices` (VGGT-Robust). A rejected view is not answered; it stays in the next runs and keeps its previous estimate, if it had one. If `reconstruct()` fails (e.g. out of memory), the new views are removed, so `add_views()` can be called again with the same ids.
 
 For SOLV3R, `create_session()` returns the native sessions (pass `native=False` for `BufferedSession`). `Solv3rIncrementalSession` appends the new views to the ongoing solve (`Solv3R.add_views`) and runs `calls` more calls, which also refines the views solved before. `Solv3rStreamingSession` wraps SOLV3R's `StreamingSolver`: presets `"L8"` (default), `"L4"`, `"S4"`, or any `StreamConfig` field as a keyword argument (`anchors`, `recent`, `memory`, `memory_stride`, `calls`, ...). Each frame is answered on arrival (`poses_at_arrival`), and refined until it leaves the recent window (`camera_poses`). These are the same values SOLV3R's own `run_stream()` reports.
 
@@ -358,7 +357,7 @@ _"VGGT: Visual Geometry Grounded Transformer"_
 - Anchor-based view scoring with tunable weights (`attn_a`, `cos_a`) and a rejection threshold (`rej_thresh`); optional anchor-relative normalization via `use_anchor_relative_score`
 - Flexible anchor choice (`use_most_central_as_reference`) and percentile-based confidence filtering of 3D points (`conf_thres`)
 - Optional masking helpers for black/white backgrounds or sky regions, plus padding/resizing to square inputs (`target_size`)
-- Returns metadata about dropped views through `result.rejected_indices` and `result.survivor_indices`
+- Returns metadata about dropped views through `result.rejected_indices` and `result.survivor_indices`; the per-view lists of the result (poses, depths, images) only hold the survivors
 - Default checkpoint: `facebook/VGGT-1B` (override with `model_id`)
 
 **Reference Paper**:
@@ -390,7 +389,7 @@ _"VGGT: Visual Geometry Grounded Transformer"_
 
 **Reference Paper**:  
 "Fast3R: Towards 3D Reconstruction of 1000+ Images in One Forward Pass." 
-[Paper](https://arxiv.org/abs/2503.11651) | [Repository](https://github.com/facebookresearch/fast3r) | [Project page](https://fast3r-3d.github.io/)
+[Paper](https://arxiv.org/abs/2501.13928) | [Repository](https://github.com/facebookresearch/fast3r) | [Project page](https://fast3r-3d.github.io/)
 
 **Implementation**: `SceneFromViewsFast3r`
 
@@ -584,7 +583,7 @@ optimizer_config = {
 - `shared_intrinsics` (bool, default: False): Whether to use shared intrinsics
 - `optim_level` (str, default: "refine+depth"): Optimization level ('coarse', 'refine', 'refine+depth')
 - `kinematic_mode` (str, default: "mst"): Kinematic chain mode ('mst', 'hclust-ward', 'hclust-complete', etc.)
-- `backend` (str, default: "upstream"): Alignment code, "upstream" (MASt3R's own) or "pyslam" (pySLAM's modified copy, kept for comparison)
+- `backend` (str, default: "upstream"): Alignment code, "upstream" (MASt3R's own) or "pyslam" (pySLAM's modified copy, kept for comparison). It can also be given per `reconstruct()` call
 
 These defaults (`DEFAULT_SPARSE_OPTIMIZER_CONFIG` in `optimizers/scene_optimizer_config.py`) are the ones of MASt3R's demo.
 
@@ -681,7 +680,7 @@ Both `global_aligner()` (Dust3r) and `sparse_scene_optimizer()` (MASt3r) are met
 - To improve surface consistency across views
 - When `TSDF_thresh > 0` (disabled when `TSDF_thresh = 0`)
 
-**Note**: TSDFPostProcess is located in `pyslam.scene_from_views.optimizers.tsdf_postprocess` and is optional. It can be disabled by setting `TSDF_thresh=0` or `use_tsdf=False` in `SceneFromViewsMast3r`. The TSDF post-processing code was originally from MASt3r's `tsdf_optimizer` module.
+**Note**: TSDFPostProcess is located in `pyslam.scene_from_views.optimizers.tsdf_postprocess` and is optional. It can be disabled by setting `TSDF_thresh=0` or `use_tsdf=False` in `SceneFromViewsMast3r`. The TSDF post-processing code was originally from MASt3r's `tsdf_optimizer` module; it processes each image by blocks of rows to bound the GPU memory.
 
 ### Unified Optimizer Interface
 
@@ -864,7 +863,7 @@ optimizer_output = optimizer.optimize(
 2. **Standardized Format**: Both optimizers work on `pair_predictions` (list of `PairPrediction` objects), eliminating format-specific code
 3. **Type Safety**: Clear input/output types with `SceneOptimizerInput` and `SceneOptimizerOutput`
 4. **Easy Integration**: Each `SceneFromViews` class provides `create_optimizer_input()` to convert model output to the unified format
-5. **Modular Design**: Optimizers are self-contained and can be used independently or as post-processing steps
+5. **Modular Design**: Optimizers are self-contained; one that can work from a `SceneFromViewsResult` can also be used as a post-processing step (the built-in ones cannot)
 
 #### Architecture
 
@@ -878,10 +877,10 @@ The unified interface is built into `SceneOptimizerBase`:
 Both `DenseSceneOptimizer` and `SparseSceneOptimizer` operate directly on `SceneOptimizerInput` with `pair_predictions`. The format conversion is handled by the `create_optimizer_input()` methods in each `SceneFromViews` class, which convert model-specific outputs into the unified `PairPrediction` format.
 
 **Code Organization**:
-- Dense optimizer code is consolidated in `dense_scene_optimizer.py` and `sparse_scene_optimizer_helpers.py` (shared utilities)
+- Dense optimizer code is in `dense_scene_optimizer.py` and `point_cloud_optimizer.py` (`PairViewer` for two views, `PointCloudOptimizer` for more)
 - Sparse optimizer code is in `sparse_scene_optimizer.py`
 - TSDF post-processing is in `tsdf_postprocess.py` (can be used with any optimizer)
-- Common utilities (learning rate schedules, point cloud cleaning) are in `optimizer_utils.py`
+- Learning rate schedules are in `learning_rate_schedules.py`; geometry, point cloud and sparse alignment utilities are in `../helpers/`
 
 ---
 
@@ -960,50 +959,9 @@ reconstructor = SceneFromViewsMast3r(
 result = reconstructor.reconstruct(images)
 ```
 
-### Using Optimizer as Post-Processing
+### Using an Optimizer as Post-Processing
 
-```python
-from pyslam.scene_from_views import SceneFromViewsDepthAnythingV3
-from pyslam.scene_from_views.optimizers import DenseSceneOptimizer
-import cv2
-
-# Load images
-images = [cv2.imread(f"image_{i}.jpg") for i in range(5)]
-
-# Create initial reconstructor (without optimizer)
-reconstructor = SceneFromViewsDepthAnythingV3()
-
-# Get initial result
-result = reconstructor.reconstruct(images)
-
-# Apply optimizer as post-processing
-optimizer = DenseSceneOptimizer(device="cuda")
-optimized_result = reconstructor.apply_optimizer_postprocessing(
-    result, optimizer, processed_images=reconstructor.preprocess_images(images)
-)
-```
-
-### Using Optimizer in reconstruct() call
-
-```python
-from pyslam.scene_from_views import SceneFromViewsDepthAnythingV3
-from pyslam.scene_from_views.optimizers import SparseSceneOptimizer
-import cv2
-
-# Load images
-images = [cv2.imread(f"image_{i}.jpg") for i in range(5)]
-
-# Create reconstructor
-reconstructor = SceneFromViewsDepthAnythingV3()
-
-# Reconstruct with optimizer post-processing
-optimizer = SparseSceneOptimizer(device="cuda")
-result = reconstructor.reconstruct(
-    images,
-    optimizer=optimizer,
-    optimizer_kwargs={"lr1": 0.1, "niter1": 600}
-)
-```
+`reconstruct(images, optimizer=..., optimizer_kwargs=...)` applies a scene optimizer to the result of any model, if the optimizer can work from a `SceneFromViewsResult`. The built-in dense and sparse optimizers cannot: they need the pairwise predictions of DUSt3R or MASt3R, which a result does not hold. With them, `reconstruct()` gives a warning and returns the result unchanged. To post-process results, derive your own optimizer from `SceneOptimizerBase` and implement `can_optimize_from_result()` and `optimize_from_result()`.
 
 ### Using VGGT Robust with outlier rejection
 
@@ -1205,11 +1163,17 @@ To add a new reconstruction model:
   - `DenseSceneOptimizer` works with `pair_predictions` which can be created from any model output
   - For best results, use the native optimizer for each class (`dense_scene_optimizer` with Dust3r, `sparse_scene_optimizer` with MASt3r)
 
-- **Post-processing mode**: Optimizers can be used as post-processing steps on results from other `SceneFromViews` classes. Use the `optimizer` parameter in `reconstruct()` or call `apply_optimizer_postprocessing()` directly. Note that not all optimizers support post-processing from `SceneFromViewsResult` (they may require model-specific output formats).
+- **Post-processing mode**: Optimizers can be used as post-processing steps on results from other `SceneFromViews` classes. Use the `optimizer` parameter in `reconstruct()` or call `apply_optimizer_postprocessing()` directly. The optimizer must implement `optimize_from_result()`; the built-in dense and sparse optimizers do not, since they need model-specific outputs (see [Using an Optimizer as Post-Processing](#using-an-optimizer-as-post-processing)).
 
 - **TSDF Post-processing**: TSDF post-processing can be enabled/disabled independently using the `use_tsdf` and `TSDF_thresh` parameters in `SceneFromViewsMast3r`.
 
 - **Backward compatibility**: The name `"global_aligner"` is still supported as an alias for `"dense_scene_optimizer"` for backward compatibility.
+
+- **Input images**: `reconstruct()` and the sessions take BGR images (OpenCV order). Grayscale and BGRA images are accepted too; the alpha channel is dropped. The processed images and the cloud colors of the result are in BGR order too.
+
+- **Single image**: DUSt3R, MASt3R and MV-DUSt3R need a pair, so a single image is paired with itself internally; the result holds one view. An empty list raises a `ValueError`.
+
+- **MASt3R/DUSt3R and MV-DUSt3R in one process**: they ship different Python packages with the same name (`dust3r`), so MV-DUSt3R cannot be used in a process that has already loaded DUSt3R or MASt3R, and vice versa.
 
 - **Camera poses**: All models return camera poses as camera-to-world (c2w) transformation matrices (4x4).
 

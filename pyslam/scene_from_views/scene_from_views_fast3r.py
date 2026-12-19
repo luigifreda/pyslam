@@ -29,6 +29,7 @@ from .scene_from_views_base import (
     SceneFromViewsBase,
     SceneFromViewsResult,
     depth_from_world_points,
+    image_to_rgb,
 )
 from pyslam.utilities.dust3r import convert_mv_output_to_geometry
 from pyslam.utilities.torch import to_numpy
@@ -76,6 +77,15 @@ def _fix_fast3r_curope_under_autocast():
     curope2d.cuRoPE2D._pyslam_autocast_fix = True
 
 
+def _fast3r_dtype(precision):
+    """The dtype argument of Fast3R's inference() for a precision name."""
+    if precision not in kFast3rPrecisions:
+        raise ValueError(
+            f"Fast3R: unknown precision {precision!r}, use one of {sorted(kFast3rPrecisions)}"
+        )
+    return kFast3rPrecisions[precision]
+
+
 class SceneFromViewsFast3r(SceneFromViewsBase):
     """
     Scene reconstruction using Fast3R (Fast3R: Towards 3D Reconstruction of 1000+ Images in One Forward Pass).
@@ -116,6 +126,8 @@ class SceneFromViewsFast3r(SceneFromViewsBase):
         else:
             self.device = torch.device(device)
 
+        _fast3r_dtype(precision)  # an unknown precision fails before the weights are loaded
+
         from fast3r.utils.checkpoint_utils import load_model
 
         _fix_fast3r_curope_under_autocast()
@@ -127,10 +139,6 @@ class SceneFromViewsFast3r(SceneFromViewsBase):
             checkpoint_dir, device=self.device, is_lightning_checkpoint=is_lightning_checkpoint
         )
 
-        if precision not in kFast3rPrecisions:
-            raise ValueError(
-                f"Fast3R: unknown precision {precision!r}, use one of {sorted(kFast3rPrecisions)}"
-            )
         self.precision = precision
         self.image_size = image_size
         self.min_conf_thr_percentile = min_conf_thr_percentile
@@ -142,7 +150,7 @@ class SceneFromViewsFast3r(SceneFromViewsBase):
         Preprocess images for Fast3R.
 
         Args:
-            images: List of input images (BGR or RGB format, numpy arrays)
+            images: List of input images (BGR, numpy arrays; BGRA and gray are converted)
             **kwargs: Additional preprocessing parameters (target_size can be overridden)
 
         Returns:
@@ -157,18 +165,9 @@ class SceneFromViewsFast3r(SceneFromViewsBase):
         filelist = []
 
         for i, img in enumerate(images):
-            # Convert BGR to RGB if needed
-            if img.ndim == 3 and img.shape[2] == 3:
-                # Check if it's BGR (OpenCV format) by checking if it looks like BGR
-                # For safety, we'll assume BGR and convert to RGB
-                img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-            else:
-                img_rgb = img
-
-            # Save image
             # PNG (lossless): avoid re-encoding artifacts on the input images
             img_path = os.path.join(temp_dir, f"image_{i:04d}.png")
-            cv2.imwrite(img_path, cv2.cvtColor(img_rgb, cv2.COLOR_RGB2BGR))
+            cv2.imwrite(img_path, image_to_rgb(img)[..., ::-1])
             filelist.append(img_path)
 
         # Use Fast3R's load_images function
@@ -206,7 +205,7 @@ class SceneFromViewsFast3r(SceneFromViewsBase):
             processed_images,
             self.model,
             self.device,
-            dtype=kFast3rPrecisions[precision],
+            dtype=_fast3r_dtype(precision),
             verbose=verbose,
             profiling=profiling,
         )

@@ -338,6 +338,12 @@ class SceneFromViewsMvdust3r(SceneFromViewsBase):
             rgb_imgs = restore_view_order(rgb_imgs, view_order)
             pts3d = restore_view_order(list(pts3d), view_order)
 
+        # a single image was duplicated to make a pair (see infer()): drop the copy
+        num_views = len(images)
+        cams2world, msk, confs, rgb_imgs, pts3d = (
+            x[:num_views] for x in (cams2world, msk, confs, rgb_imgs, pts3d)
+        )
+
         # Convert to geometry
         global_pc, global_mesh = convert_mv_output_to_geometry(rgb_imgs, pts3d, msk, as_pointcloud)
 
@@ -354,7 +360,6 @@ class SceneFromViewsMvdust3r(SceneFromViewsBase):
         processed_images_list = []
         for img in rgb_imgs:
             img_processed = (img * 255).astype(np.uint8)
-            # img_processed = cv2.cvtColor(img_processed, cv2.COLOR_RGB2BGR)
             processed_images_list.append(img_processed)
 
         # Create per-view point clouds

@@ -22,6 +22,7 @@ from __future__ import annotations
 import contextlib
 import gc
 import math
+import warnings
 from typing import List, Optional, Sequence
 
 import cv2
@@ -30,7 +31,7 @@ import torch
 import torch.nn.functional as F
 import trimesh
 
-from .scene_from_views_base import SceneFromViewsBase, SceneFromViewsResult
+from .scene_from_views_base import SceneFromViewsBase, SceneFromViewsResult, image_to_rgb
 from pyslam.utilities.dust3r import convert_mv_output_to_geometry
 from pyslam.utilities.geometry import inv_poseRt
 from pyslam.utilities.torch import (
@@ -148,17 +149,7 @@ class SceneFromViewsVggtRobust(SceneFromViewsBase):
         target_size = kwargs.get("target_size", self.target_size)
 
         for img in images:
-            if img.ndim == 3:
-                img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-
-            if img.shape[-1] == 4:
-                b, g, r, a = cv2.split(img)
-                alpha = a.astype(np.float32) / 255.0
-                rgb = cv2.merge((r, g, b)).astype(np.float32) / 255.0
-                white = np.ones_like(rgb)
-                img = alpha[..., None] * rgb + (1 - alpha[..., None]) * white
-            else:
-                img = img.astype(np.float32) / 255.0
+            img = image_to_rgb(img).astype(np.float32) / 255.0
 
             h, w = img.shape[:2]
 
@@ -257,41 +248,33 @@ class SceneFromViewsVggtRobust(SceneFromViewsBase):
             handles.append(blk.q_norm.register_forward_hook(_make_hook(q_out, i)))
             handles.append(blk.k_norm.register_forward_hook(_make_hook(k_out, i)))
 
-        def _run_model(images_dev: torch.Tensor, need_tokens: bool = False):
-            if need_tokens:
-                agg_tokens, patch_start_idx_local = self.model.aggregator(images_dev)
-                preds = {}
-                with torch.autocast(device_type=images_dev.device.type, enabled=False):
-                    if self.model.camera_head is not None:
-                        pose_enc_list = self.model.camera_head(agg_tokens)
-                        preds["pose_enc"] = pose_enc_list[-1]
-                        preds["pose_enc_list"] = pose_enc_list
-                    if self.model.depth_head is not None:
-                        depth, depth_conf = self.model.depth_head(
-                            agg_tokens, images=images_dev, patch_start_idx=patch_start_idx_local
-                        )
-                        preds["depth"] = depth
-                        preds["depth_conf"] = depth_conf
-                    if self.model.point_head is not None:
-                        pts3d, pts3d_conf = self.model.point_head(
-                            agg_tokens, images=images_dev, patch_start_idx=patch_start_idx_local
-                        )
-                        preds["world_points"] = pts3d
-                        preds["world_points_conf"] = pts3d_conf
-                if self.model.track_head is not None:
-                    # Tracking head not used in this pipeline
-                    pass
-                if not self.model.training:
-                    preds["images"] = images_dev
-                return preds, agg_tokens, patch_start_idx_local
-
-            preds = self.model(images_dev)
-            return preds, None, None
+        def _run_model(images_dev: torch.Tensor):
+            # NOTE: the forward() of this VGGT returns a tuple and its attention maps, so the heads
+            # are called here, for both passes
+            agg_tokens, patch_start_idx_local = self.model.aggregator(images_dev)
+            preds = {}
+            with torch.autocast(device_type=images_dev.device.type, enabled=False):
+                if self.model.camera_head is not None:
+                    pose_enc_list = self.model.camera_head(agg_tokens)
+                    preds["pose_enc"] = pose_enc_list[-1]
+                    preds["pose_enc_list"] = pose_enc_list
+                if self.model.depth_head is not None:
+                    depth, depth_conf = self.model.depth_head(
+                        agg_tokens, images=images_dev, patch_start_idx=patch_start_idx_local
+                    )
+                    preds["depth"] = depth
+                    preds["depth_conf"] = depth_conf
+                if self.model.point_head is not None:
+                    pts3d, pts3d_conf = self.model.point_head(
+                        agg_tokens, images=images_dev, patch_start_idx=patch_start_idx_local
+                    )
+                    preds["world_points"] = pts3d
+                    preds["world_points_conf"] = pts3d_conf
+            preds["images"] = images_dev
+            return preds, agg_tokens, patch_start_idx_local
 
         with torch.inference_mode(), self._autocast():
-            predictions_full, aggregated_tokens_list, patch_start_idx = _run_model(
-                images_device, need_tokens=True
-            )
+            predictions_full, aggregated_tokens_list, patch_start_idx = _run_model(images_device)
 
         H, W = tuple(int(dim) for dim in images.shape[-2:])
         aggregator = self.model.aggregator
@@ -454,7 +437,9 @@ class SceneFromViewsVggtRobust(SceneFromViewsBase):
                 f"survivors={survivors}"
             )
 
+        del aggregated_tokens_list, aggregated_tokens_selected, global_tokens
         if survivors and len(survivors) < num_images_total:
+            del predictions_full  # free it before the second pass
             images_subset = (
                 images[:, survivors, ...] if images.ndim == 5 else images[survivors, ...]
             )
@@ -463,11 +448,11 @@ class SceneFromViewsVggtRobust(SceneFromViewsBase):
             )
             # same precision as the first pass (this pass used to run without autocast, in fp32)
             with torch.inference_mode(), self._autocast():
-                predictions, _, _ = _run_model(images_subset_device, need_tokens=False)
+                predictions = _run_model(images_subset_device)[0]
         else:
             survivors = list(range(num_images_total))
             predictions = predictions_full
-        del aggregated_tokens_list, aggregated_tokens_selected, global_tokens, predictions_full
+            del predictions_full
         # the geometry below (pose decoding, unprojection with numpy) runs in fp32
         predictions = floating_tensors_to(predictions, torch.float32)
 
@@ -579,19 +564,20 @@ class SceneFromViewsVggtRobust(SceneFromViewsBase):
         S = camera_matrices.shape[0]
 
         if mask_sky:
-            pass
+            warnings.warn("VGGT_ROBUST: mask_sky is not implemented, the sky is kept")
 
         confs = [pred_world_points_conf[i] for i in range(S)]
         masks = [c > np.percentile(c, conf_thres) for c in confs]
 
+        images_255 = images_pred * 255.0  # the thresholds below are on a [0, 255] scale
         if mask_black_bg:
-            black_mask = [img.sum(axis=-1) >= 16 for img in images_pred]
+            black_mask = [img.sum(axis=-1) >= 16 for img in images_255]
             masks = [m & b for m, b in zip(masks, black_mask)]
 
         if mask_white_bg:
             white_mask = [
                 ~((img[..., 0] > 240) & (img[..., 1] > 240) & (img[..., 2] > 240))
-                for img in images_pred
+                for img in images_255
             ]
             masks = [m & w for m, w in zip(masks, white_mask)]
 

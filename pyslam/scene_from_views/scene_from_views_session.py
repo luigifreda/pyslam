@@ -200,7 +200,7 @@ class SceneFromViewsSession(ABC):
     @abstractmethod
     def add_views(self, images: List[np.ndarray], view_ids: Optional[List[int]] = None) -> List[int]:
         """
-        Add views (BGR or RGB numpy images, as reconstruct() takes) and update the solve.
+        Add views (BGR numpy images, as reconstruct() takes) and update the solve.
 
         Args:
             images: new views, in arrival order
@@ -389,6 +389,7 @@ class BufferedSession(SceneFromViewsSession):
         if len(images) == 0:
             self._updated = []
             return []
+        next_id = self._next_id
         view_ids = self._assign_ids(len(images), view_ids, pending=self._order)
         for v, img in zip(view_ids, images):
             self._images[v] = img
@@ -398,15 +399,31 @@ class BufferedSession(SceneFromViewsSession):
             return []
 
         run_ids = self._run_ids()
-        result = self.reconstructor.reconstruct(
-            [self._images[v] for v in run_ids], as_pointcloud=self.as_pointcloud, **self.reconstruct_kwargs
-        )
-        n = len(run_ids)
-        if len(result.camera_poses) != n:
-            raise RuntimeError(
-                f"{type(self.reconstructor).__name__}.reconstruct() returned {len(result.camera_poses)} "
-                f"poses for {n} views: a session needs one estimate per input view"
+        try:
+            result = self.reconstructor.reconstruct(
+                [self._images[v] for v in run_ids],
+                as_pointcloud=self.as_pointcloud,
+                **self.reconstruct_kwargs,
             )
+            # Some backends reject views and say which ones they kept (VGGT_ROBUST). The rejected
+            # views keep their previous estimate, if any, and stay in the next runs.
+            kept = getattr(result, "survivor_indices", None)
+            if kept is not None:
+                run_ids = [run_ids[i] for i in kept]
+            if len(result.camera_poses) != len(run_ids):
+                raise RuntimeError(
+                    f"{type(self.reconstructor).__name__}.reconstruct() returned "
+                    f"{len(result.camera_poses)} poses for {len(run_ids)} views: a session needs "
+                    "one estimate per input view"
+                )
+        except Exception:
+            # forget the new views, so that the caller can add them again
+            for v in view_ids:
+                del self._images[v]
+                self._order.remove(v)
+            self._next_id = next_id
+            self._updated = []
+            raise
 
         def _item(values, i):
             return values[i] if values is not None and i < len(values) else None
@@ -450,7 +467,7 @@ class BufferedSession(SceneFromViewsSession):
             for v in list(self._images):
                 if v not in in_window and v not in anchor_ids:
                     del self._images[v]  # left the window: it will not enter a run again
-                    if not self.keep_dense:
+                    if not self.keep_dense and v in self._views:
                         est = self._views[v]
                         est.depth = est.confidence = est.image = est.point_cloud = None
 

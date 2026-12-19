@@ -282,6 +282,8 @@ class SceneFromViewsMast3r(SceneFromViewsBase):
             "kinematic_mode", self.optimizer_config.get("kinematic_mode", "mst")
         )
 
+        backend = kwargs.pop("backend", self.optimizer_config.get("backend", "upstream"))
+
         imgs_preproc = processed_images
 
         # Prepare filelist (dummy names)
@@ -364,6 +366,7 @@ class SceneFromViewsMast3r(SceneFromViewsBase):
             shared_intrinsics=shared_intrinsics,
             optim_level=optim_level,
             kinematic_mode=kinematic_mode,
+            backend=backend,
         )
 
         scene = optimizer_output.scene
@@ -440,6 +443,12 @@ class SceneFromViewsMast3r(SceneFromViewsBase):
         # back to BGR, pySLAM's convention (the model got RGB, see Dust3rImagePreprocessor)
         rgb_imgs = [np.ascontiguousarray(np.asarray(im)[..., ::-1]) for im in rgb_imgs]
 
+        # a single image was duplicated to make a pair (see infer()): drop the copy
+        num_views = len(images)
+        rgb_imgs, pts3d, confs, cams2world, focals = (
+            x[:num_views] for x in (rgb_imgs, pts3d, confs, cams2world, focals)
+        )
+
         # Ensure pts3d and confs are numpy (they should already be converted in infer())
         if not isinstance(pts3d, (list, tuple)) or (pts3d and isinstance(pts3d[0], torch.Tensor)):
             pts3d = to_numpy(pts3d)
@@ -479,10 +488,8 @@ class SceneFromViewsMast3r(SceneFromViewsBase):
         # Process images to match original format
         processed_images_list = []
         for img in rgb_imgs:
-            # Convert from normalized [-1, 1] to [0, 255]
-            img_processed = (img * 255.0).astype(np.uint8)  # ((img + 1) / 2 * 255).astype(np.uint8)
-            # Convert RGB to BGR for consistency
-            # img_processed = cv2.cvtColor(img_processed, cv2.COLOR_RGB2BGR)
+            # BGR in [0, 1] -> [0, 255]
+            img_processed = (img * 255.0).astype(np.uint8)
             processed_images_list.append(img_processed)
 
         # Create per-view point clouds (in world frame)

@@ -149,6 +149,7 @@ class SceneFromViewsDust3r(SceneFromViewsBase):
             "shared_intrinsics",
             "optim_level",
             "kinematic_mode",
+            "backend",
         ]:
             if param in kwargs:
                 optimizer_params[param] = kwargs.pop(param)
@@ -245,23 +246,26 @@ class SceneFromViewsDust3r(SceneFromViewsBase):
         lr = kwargs.pop("lr", self.optimizer_config.get("lr", 0.01))
 
         # Sparse optimizer parameters (extract but only use if sparse optimizer)
-        subsample = kwargs.pop("subsample", self.optimizer_config.get("subsample", 8))
-        lr1 = kwargs.pop("lr1", self.optimizer_config.get("lr1", 0.08))
-        niter1 = kwargs.pop("niter1", self.optimizer_config.get("niter1", 600))
-        lr2 = kwargs.pop("lr2", self.optimizer_config.get("lr2", 0.02))
-        niter2 = kwargs.pop("niter2", self.optimizer_config.get("niter2", 300))
-        matching_conf_thr = kwargs.pop(
-            "matching_conf_thr", self.optimizer_config.get("matching_conf_thr", 3.0)
-        )
-        shared_intrinsics = kwargs.pop(
-            "shared_intrinsics", self.optimizer_config.get("shared_intrinsics", False)
-        )
-        optim_level = kwargs.pop(
-            "optim_level", self.optimizer_config.get("optim_level", "refine+depth")
-        )
-        kinematic_mode = kwargs.pop(
-            "kinematic_mode", self.optimizer_config.get("kinematic_mode", "hclust-ward")
-        )
+        from pyslam.scene_from_views.optimizers import DEFAULT_SPARSE_OPTIMIZER_CONFIG
+
+        sparse_params = {
+            name: kwargs.pop(
+                name, self.optimizer_config.get(name, DEFAULT_SPARSE_OPTIMIZER_CONFIG[name])
+            )
+            for name in (
+                "subsample",
+                "lr1",
+                "niter1",
+                "lr2",
+                "niter2",
+                "matching_conf_thr",
+                "shared_intrinsics",
+                "optim_level",
+                "kinematic_mode",
+                "backend",
+            )
+        }
+        subsample = sparse_params["subsample"]
 
         if verbose:
             print("=" * 60)
@@ -394,15 +398,7 @@ class SceneFromViewsDust3r(SceneFromViewsBase):
                 optimizer_output = self.optimizer.optimize(
                     optimizer_input=optimizer_input,
                     verbose=verbose,
-                    subsample=subsample,
-                    lr1=lr1,
-                    niter1=niter1,
-                    lr2=lr2,
-                    niter2=niter2,
-                    matching_conf_thr=matching_conf_thr,
-                    shared_intrinsics=shared_intrinsics,
-                    optim_level=optim_level,
-                    kinematic_mode=kinematic_mode,
+                    **sparse_params,
                     skip_fine=skip_fine,  # Debug option to skip fine optimization
                 )
             else:
@@ -563,8 +559,6 @@ class SceneFromViewsDust3r(SceneFromViewsBase):
 
             # Debug: verify images are different
             if verbose and len(rgb_imgs) > 1:
-                from pyslam.utilities.logging import Printer
-
                 for i in range(len(rgb_imgs)):
                     for j in range(i + 1, len(rgb_imgs)):
                         if rgb_imgs[i].shape == rgb_imgs[j].shape:
@@ -585,6 +579,11 @@ class SceneFromViewsDust3r(SceneFromViewsBase):
 
         cams2world = scene.get_im_poses()  # [n, 4, 4] camera poses
         focals = scene.get_focals()  # [n] focal lengths
+
+        # a single image was duplicated to make a pair (see infer()): drop the copy
+        num_views = len(images)
+        pts3d, rgb_imgs, confs = (list(x)[:num_views] for x in (pts3d, rgb_imgs, confs))
+        cams2world, focals = cams2world[:num_views], focals[:num_views]
 
         if verbose:
             print(f"   Extracted {len(pts3d)} view(s)")
@@ -636,9 +635,8 @@ class SceneFromViewsDust3r(SceneFromViewsBase):
         # Process images to match original format
         processed_images_list = []
         for img in rgb_imgs:
-            # Convert from normalized [-1, 1] to [0, 255]
+            # BGR in [0, 1] -> [0, 255]
             img_processed = (img * 255.0).astype(np.uint8)
-            # img_processed = cv2.cvtColor(img_processed, cv2.COLOR_RGB2BGR)
             processed_images_list.append(img_processed)
 
         # Create per-view point clouds (in world frame)
@@ -911,17 +909,18 @@ class SceneFromViewsDust3r(SceneFromViewsBase):
                             xy1_idx, xy2_idx = fast_reciprocal_NNs(
                                 X1, X2, subsample_or_initxy1=subsample, ret_xy=True, device="cpu"
                             )
+                            # integer pixels, as MASt3R's: SparseGA indexes the images with them
                             xy1 = torch.stack(
                                 [
-                                    torch.from_numpy(xy1_idx[:, 0]).float(),
-                                    torch.from_numpy(xy1_idx[:, 1]).float(),
+                                    torch.from_numpy(xy1_idx[:, 0]).long(),
+                                    torch.from_numpy(xy1_idx[:, 1]).long(),
                                 ],
                                 dim=1,
                             )
                             xy2 = torch.stack(
                                 [
-                                    torch.from_numpy(xy2_idx[:, 0]).float(),
-                                    torch.from_numpy(xy2_idx[:, 1]).float(),
+                                    torch.from_numpy(xy2_idx[:, 0]).long(),
+                                    torch.from_numpy(xy2_idx[:, 1]).long(),
                                 ],
                                 dim=1,
                             )
@@ -941,8 +940,8 @@ class SceneFromViewsDust3r(SceneFromViewsBase):
                                     f"({img1_idx}, {img2_idx}): descriptor matching failed ({e}); "
                                     f"3D NN failed ({e2})"
                                 )
-                            xy1 = torch.zeros((0, 2), dtype=torch.float32)
-                            xy2 = torch.zeros((0, 2), dtype=torch.float32)
+                            xy1 = torch.zeros((0, 2), dtype=torch.int64)
+                            xy2 = torch.zeros((0, 2), dtype=torch.int64)
                             confs_flat = torch.zeros((0,), dtype=torch.float32)
 
                     # Score format: (conf_score, corres_sum, len_corres) as expected by sparse optimizer

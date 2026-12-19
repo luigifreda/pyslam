@@ -91,7 +91,9 @@ class TSDFPostProcess:
         return [d.exp() for d in dms]
 
     @torch.no_grad()
-    def _refine_depths_with_TSDF(self, TSDF_filtering_thresh, niter=1, nsamples=1000):
+    def _refine_depths_with_TSDF(
+        self, TSDF_filtering_thresh, niter=1, nsamples=1000, max_samples=int(2e7)
+    ):
         """
         Leverage TSDF to post-process estimated depths.
 
@@ -101,58 +103,60 @@ class TSDFPostProcess:
             TSDF_filtering_thresh: Threshold for TSDF filtering
             niter: Number of refinement iterations (default: 1)
             nsamples: Number of depth samples per pixel (default: 1000)
+            max_samples: Bound on the samples processed together. The image is refined by blocks
+                of rows (all at once, a 512x384 view needs more than 12 GB).
         """
         print("Post-Processing Depths with TSDF fusion.")
         self.TSDF_im_depthmaps = []
-        alldepths, allposes, allfocals, allpps, allimshapes = (
+        alldepths, allposes, allfocals, allpps = (
             self._get_depthmaps(),
             self.optimizer.get_im_poses(),
             self.optimizer.get_focals(),
             self.optimizer.get_principal_points(),
-            self.imshapes,
         )
         for vi in tqdm(range(self.optimizer.n_imgs)):
-            dm, pose, focal, pp, imshape = (
+            dm, pose, focal, pp = (
                 alldepths[vi],
                 allposes[vi],
                 allfocals[vi],
                 allpps[vi],
-                allimshapes[vi],
             )
-            minvals = torch.full(dm.shape, 1e20)
-
+            H, W = dm.shape
+            rows = max(1, max_samples // (W * nsamples))
             for it in range(niter):
-                H, W = dm.shape
                 curthresh = (niter - it) * TSDF_filtering_thresh
-                dm_offsets = (torch.randn(H, W, nsamples).to(dm) - 1.0) * curthresh
-                newdm = dm[..., None] + dm_offsets
-                curproj = self._backproj_pts3d(
-                    in_depths=[newdm],
-                    in_im_poses=pose[None],
-                    in_focals=focal[None],
-                    in_pps=pp[None],
-                    in_imshapes=[imshape],
-                )[0]
-                curproj = curproj.view(-1, 3)
-                tsdf_vals = []
-                valids = []
-                for batch in range(0, len(curproj), self.TSDF_batchsize):
-                    values, valid = self._TSDF_query(
-                        curproj[batch : min(batch + self.TSDF_batchsize, len(curproj))], curthresh
-                    )
-                    tsdf_vals.append(values)
-                    valids.append(valid)
-                tsdf_vals = torch.cat(tsdf_vals, dim=0)
-                valids = torch.cat(valids, dim=0)
+                for top in range(0, H, rows):
+                    block = dm[top : top + rows]  # a view: the refined depths are written into dm
+                    h = block.shape[0]
+                    dm_offsets = (torch.randn(h, W, nsamples).to(dm) - 1.0) * curthresh
+                    newdm = block[..., None] + dm_offsets
+                    curproj = self._backproj_pts3d(
+                        in_depths=[newdm],
+                        in_im_poses=pose[None],
+                        in_focals=focal[None],
+                        in_pps=(pp - torch.tensor([0, top]).to(pp))[None],
+                        in_imshapes=[(h, W)],
+                    )[0]
+                    curproj = curproj.reshape(-1, 3)
+                    tsdf_vals = []
+                    valids = []
+                    # each point is projected into every view
+                    batchsize = max(1, self.TSDF_batchsize // self.optimizer.n_imgs)
+                    for batch in range(0, len(curproj), batchsize):
+                        values, valid = self._TSDF_query(
+                            curproj[batch : batch + batchsize], curthresh
+                        )
+                        tsdf_vals.append(values)
+                        valids.append(valid)
+                    tsdf_vals = torch.cat(tsdf_vals, dim=0).view([h, W, nsamples])
+                    valids = torch.cat(valids, dim=0).view([h, W, nsamples])
 
-                tsdf_vals = tsdf_vals.view([H, W, nsamples])
-                valids = valids.view([H, W, nsamples])
-
-                tsdf_vals[~valids] = torch.inf
-                tsdf_vals = tsdf_vals.abs()
-                mins = torch.argmin(tsdf_vals, dim=-1, keepdim=True)
-                allbad = (tsdf_vals == curthresh).sum(dim=-1) == nsamples
-                dm[~allbad] = torch.gather(newdm, -1, mins)[..., 0][~allbad]
+                    # keep the depth whose TSDF is the closest to 0
+                    tsdf_vals[~valids] = torch.inf
+                    tsdf_vals = tsdf_vals.abs()
+                    mins = torch.argmin(tsdf_vals, dim=-1, keepdim=True)
+                    allbad = (tsdf_vals == curthresh).sum(dim=-1) == nsamples
+                    block[~allbad] = torch.gather(newdm, -1, mins)[..., 0][~allbad]
 
             self.TSDF_im_depthmaps.append(dm.log())
 
@@ -219,7 +223,7 @@ class TSDFPostProcess:
             )
             imc[~valids[ni]] = 0
             depths[ni] = depth[imc[:, 1], imc[:, 0]]
-            confs[ni] = conf.cuda()[imc[:, 1], imc[:, 0]]
+            confs[ni] = conf.to(depth.device)[imc[:, 1], imc[:, 0]]
         return depths, confs, valids
 
     def _get_confs_with_normals(self):
@@ -317,7 +321,7 @@ class TSDFPostProcess:
             return x.transpose(-2, -1) if len(x.shape) == 4 else x
 
         return [
-            GeometryUtils.geom_transform(GeometryUtils.inv(pose), autoprocess(pt))
+            GeometryUtils.geom_transform(pose, autoprocess(pt))  # camera to world
             for pose, pt in zip(im_poses, dm_to_3d)
         ]
 
@@ -378,11 +382,11 @@ class TSDFPostProcess:
             if hasattr(self.optimizer, "intrinsics") and hasattr(self.optimizer, "cam2w"):
                 # Sparse optimizer (SparseGA)
                 K = self.optimizer.intrinsics
-                cams = inv(self.optimizer.cam2w)
+                cams = GeometryUtils.inv(self.optimizer.cam2w)
             elif hasattr(self.optimizer, "get_intrinsics"):
                 # Dense optimizer (PointCloudOptimizer, PairViewer)
                 K = self.optimizer.get_intrinsics()
-                cams = inv(self.optimizer.get_im_poses())
+                cams = GeometryUtils.inv(self.optimizer.get_im_poses())
             else:
                 raise ValueError(
                     "Optimizer must have either (intrinsics, cam2w) attributes "

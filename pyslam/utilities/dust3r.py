@@ -119,7 +119,11 @@ class Dust3rImagePreprocessor:
 
         H1, W1 = img_raw.shape[0:2]  # Original shape
         original_shape = (H1, W1)
-        if self.input_is_bgr and img_raw.ndim == 3 and img_raw.shape[2] == 3:
+        if img_raw.ndim == 2:
+            img_raw = cv2.cvtColor(img_raw, cv2.COLOR_GRAY2RGB)
+        elif img_raw.shape[2] == 4:  # drop alpha
+            img_raw = img_raw[:, :, [2, 1, 0]] if self.input_is_bgr else img_raw[:, :, :3]
+        elif self.input_is_bgr and img_raw.shape[2] == 3:
             img_raw = cv2.cvtColor(img_raw, cv2.COLOR_BGR2RGB)
 
         if self.inference_size == 224:

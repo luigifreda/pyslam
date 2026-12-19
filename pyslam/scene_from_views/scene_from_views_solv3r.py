@@ -323,22 +323,25 @@ class Solv3rIncrementalSession(SceneFromViewsSession):
             self._size = rec.model_size(images[0])
         x = rec.preprocess_images(images, size=self._size).to(rec.device)
         if self._z is None:
-            self._ctx = rec.model.encode(x)
-            self._z = rec.model.start(self._ctx)
+            ctx = rec.model.encode(x)
+            z = rec.model.start(ctx)
         else:
-            self._z, self._ctx = rec.model.add_views(self._z, self._ctx, x)
+            z, ctx = rec.model.add_views(self._z, self._ctx, x)
+        z, _ = rec._solve(ctx, z, calls=self.calls)
+        # commit the new views only now: a failed solve leaves the session unchanged
+        self._z, self._ctx = z, ctx
         self._order += view_ids
         self._images += list(rec._images_bgr_float(x))
-        self._z, _ = rec._solve(self._ctx, self._z, calls=self.calls)
         self._store()
         return view_ids
 
     def refine(self, iterations: Optional[int] = None):
-        if self._z is None:
+        if self._z is None or iterations == 0:
             self._updated = []
             return []
         rec = self.reconstructor
-        self._z, _ = rec._solve(self._ctx, self._z, calls=iterations or self.calls)
+        calls = self.calls if iterations is None else iterations
+        self._z, _ = rec._solve(self._ctx, self._z, calls=calls)
         self._store()
         return list(self._updated)
 

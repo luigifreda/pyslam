@@ -37,6 +37,7 @@ from pyslam.utilities.torch import to_numpy, to_cpu
 from ..helpers import (
     EdgeUtils,
     ParameterUtils,
+    CameraUtils,
     ImageUtils,
     ConfidenceUtils,
     LossFunctions,
@@ -546,7 +547,7 @@ class PairViewer(BasePointCloudOptimizer):
             device = pts3d.device if isinstance(pts3d, torch.Tensor) else self.device
             pp = torch.tensor((W / 2, H / 2), device=device)
             focal = float(
-                GeometryUtils.estimate_focal_knowing_depth(pts3d[None], pp, focal_mode="weiszfeld")
+                CameraUtils.estimate_focal_knowing_depth(pts3d[None], pp, focal_mode="weiszfeld")
             )
             self.focals.append(focal)
             self.pp.append(pp)
@@ -566,8 +567,9 @@ class PairViewer(BasePointCloudOptimizer):
             pp_np = pp.cpu().numpy() if isinstance(pp, torch.Tensor) else np.array(pp)
             K = np.float32([(focal, 0, pp_np[0]), (0, focal, pp_np[1]), (0, 0, 1)])
 
+            pose = None  # stays None when PnP fails
             try:
-                res = cv2.solvePnPRansac(
+                success, R, T, _ = cv2.solvePnPRansac(
                     pts3d[msk],
                     pixels[msk],
                     K,
@@ -576,22 +578,23 @@ class PairViewer(BasePointCloudOptimizer):
                     reprojectionError=5,
                     flags=cv2.SOLVEPNP_SQPNP,
                 )
-                success, R, T, inliers = res
-                assert success
-
+            except cv2.error:  # e.g. too few confident points
+                success = False
+            if success:
                 R = cv2.Rodrigues(R)[0]  # world to cam
                 pose = GeometryUtils.inv(np.r_[np.c_[R, T], [(0, 0, 0, 1)]])  # cam to world
-            except:
-                pose = np.eye(4)
-            rel_poses.append(torch.from_numpy(pose.astype(np.float32)))
+                pose = torch.from_numpy(pose.astype(np.float32))
+            rel_poses.append(pose)
 
         # Move rel_poses to the same device as pred_j tensors
         # Get device from one of the existing tensors
         device = next(iter(self.pred_j.values())).device if self.pred_j else torch.device("cpu")
-        rel_poses = [pose.to(device) for pose in rel_poses]
+        rel_poses = [None if pose is None else pose.to(device) for pose in rel_poses]
 
-        # let's use the pair with the most confidence
-        if confs[0] > confs[1]:
+        # let's use the pair with the most confidence, or the other one if its PnP failed
+        if rel_poses[0] is None and rel_poses[1] is None:
+            raise RuntimeError("PairViewer: PnP failed, the relative pose of the pair is unknown")
+        if rel_poses[0] is None or (rel_poses[1] is not None and confs[0] > confs[1]):
             # ptcloud is expressed in camera1
             self.im_poses = [torch.eye(4, device=device), rel_poses[1]]  # I, cam2-to-cam1
             self.depth = [

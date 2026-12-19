@@ -826,7 +826,7 @@ def sparse_scene_optimizer(
     exp_depth=False,
     lora_depth=False,
     shared_intrinsics=False,
-    init={},
+    init=None,
     device="cuda",
     dtype=torch.float32,
     matching_conf_thr=5.0,
@@ -895,7 +895,7 @@ def sparse_scene_optimizer(
     if lossd is None:
         lossd = LossFunctions.gamma_loss(1.1)
 
-    init = copy.deepcopy(init)
+    init = copy.deepcopy(init) if init else {}
     # extrinsic parameters
     vec0001 = torch.tensor((0, 0, 0, 1), dtype=dtype, device=device)
     quats = [nn.Parameter(vec0001.clone()) for _ in range(len(imgs))]
