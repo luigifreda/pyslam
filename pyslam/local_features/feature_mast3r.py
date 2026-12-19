@@ -27,6 +27,7 @@ config.cfg.set_lib("mast3r")
 import numpy as np
 import torch
 
+import argparse
 import cv2
 from threading import RLock
 from pyslam.utilities.logging import Printer
@@ -71,7 +72,10 @@ class Mast3rFeature2D:
 
         from pyslam.visual_models.legacy_weights import ensure_legacy_weights
 
-        model = AsymmetricMASt3R.from_pretrained(ensure_legacy_weights(self.model_name)).to(device)
+        # The checkpoint holds an argparse.Namespace, which torch.load refuses by default since
+        # PyTorch 2.6 (weights_only=True) unless it is allowlisted.
+        with torch.serialization.safe_globals([argparse.Namespace]):
+            model = AsymmetricMASt3R.from_pretrained(ensure_legacy_weights(self.model_name))
         model = model.to(device).eval()
         self.model = model
 
@@ -80,7 +84,9 @@ class Mast3rFeature2D:
         if img.ndim == 2:
             img = cv2.cvtColor(img, cv2.COLOR_GRAY2RGB)
         imgs = [img, img]
-        dust3r_preprocessor = Dust3rImagePreprocessor(inference_size=self.inference_size)
+        dust3r_preprocessor = Dust3rImagePreprocessor(
+            inference_size=self.inference_size, input_is_bgr=True
+        )
         # imgs_preproc = dust3r_preprocess_images(imgs, size=self.inference_size)
         imgs_preproc = dust3r_preprocessor.preprocess_images(imgs)
         output = inference(

@@ -35,7 +35,16 @@ kScriptFolder = os.path.dirname(kScriptPath)
 kRootFolder = kScriptFolder + "/../.."
 
 
+def bgr_to_rgb(image):
+    """pySLAM images are BGR (OpenCV's convention). Use this for the models that expect RGB.
+    Images without 3 channels (e.g. grayscale ones) are returned unchanged."""
+    if image is not None and image.ndim == 3 and image.shape[2] == 3:
+        return cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+    return image
+
+
 # Base class for depth estimators via inference.
+# infer() gets BGR images (pySLAM's convention); the colors of the returned point cloud are RGB.
 class DepthEstimator:
     def __init__(
         self,

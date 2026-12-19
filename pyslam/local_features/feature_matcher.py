@@ -21,6 +21,7 @@ import os
 import stat
 import threading
 import numpy as np
+import argparse
 import cv2
 import platform
 import torch
@@ -1073,7 +1074,10 @@ class Mast3RMatcher(FeatureMatcher):
             print("Mast3RMatcher: Using CPU")
         from pyslam.visual_models.legacy_weights import ensure_legacy_weights
 
-        model = AsymmetricMASt3R.from_pretrained(ensure_legacy_weights(self.model_name)).to(device)
+        # The checkpoint holds an argparse.Namespace, which torch.load refuses by default since
+        # PyTorch 2.6 (weights_only=True) unless it is allowlisted.
+        with torch.serialization.safe_globals([argparse.Namespace]):
+            model = AsymmetricMASt3R.from_pretrained(ensure_legacy_weights(self.model_name))
         model = model.to(device).eval()
         self.matcher = model
         self.matcher_name = "Mast3RMatcher"
@@ -1090,7 +1094,9 @@ class Mast3RMatcher(FeatureMatcher):
         imgs = [img1, img2]
         from pyslam.utilities.dust3r import Dust3rImagePreprocessor
 
-        dust3r_preprocessor = Dust3rImagePreprocessor(inference_size=self.inference_size)
+        dust3r_preprocessor = Dust3rImagePreprocessor(
+            inference_size=self.inference_size, input_is_bgr=True
+        )
         # imgs_preproc = dust3r_preprocess_images(imgs, size=self.inference_size)
         imgs_preproc = dust3r_preprocessor.preprocess_images(imgs)
         output = self.mast3r_inference(
@@ -1141,7 +1147,7 @@ class Mast3RMatcher(FeatureMatcher):
         # kps2 = kps2.astype(np.float32) + 0.5
 
         kps1_rescaled = dust3r_preprocessor.rescale_keypoints(kps1, 0)
-        kps2_rescale = dust3r_preprocessor.rescale_keypoints(kps2, 0)
+        kps2_rescale = dust3r_preprocessor.rescale_keypoints(kps2, 1)
 
         cvkps1_rescaled = np.array(
             [cv2.KeyPoint(int(p[0]), int(p[1]), size=1, response=1) for p in kps1_rescaled]

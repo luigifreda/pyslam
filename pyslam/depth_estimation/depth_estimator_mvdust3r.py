@@ -45,7 +45,7 @@ from pyslam.utilities.depth import img_from_depth, PointCloud, point_cloud_to_de
 from pyslam.slam import Camera
 from pyslam.io.dataset_types import DatasetEnvironmentType
 
-from .depth_estimator_base import DepthEstimator
+from .depth_estimator_base import DepthEstimator, bgr_to_rgb
 
 # from dust3r.dummy_io import *
 os.environ["meta_internal"] = "False"
@@ -202,6 +202,7 @@ class DepthEstimatorMvdust3r(DepthEstimator):
             images = [image, image]
         else:
             images = [image, image_right]
+        images = [bgr_to_rgb(img) for img in images]  # the model expects RGB
         images = dust3r_preprocess_images(images, self.inference_size)
 
         # get inference output
@@ -220,7 +221,6 @@ class DepthEstimatorMvdust3r(DepthEstimator):
         for i in range(len(rgb_imgs)):
             rgb_imgs[i] = (rgb_imgs[i] + 1) / 2
             rgb_imgs[i] = rgb_imgs[i].squeeze(0).permute(1, 2, 0).cpu().numpy()
-            rgb_imgs[i] = cv2.cvtColor(rgb_imgs[i], cv2.COLOR_RGB2BGR)
 
         # extract predicted confidence
         conf = [output["pred1"]["conf"][0]]  # + [output['pred2']['conf'][0]]

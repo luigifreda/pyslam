@@ -35,7 +35,7 @@ from pyslam.utilities.depth import img_from_depth
 from pyslam.utilities.logging import Printer
 from pyslam.utilities.system import set_rlimit
 
-from .depth_estimator_base import DepthEstimator
+from .depth_estimator_base import DepthEstimator, bgr_to_rgb
 
 
 import torch
@@ -94,7 +94,7 @@ class DepthEstimatorDepthAnythingV3(DepthEstimator):
     def infer(self, image, image_right=None):
         # DepthAnything3.inference expects a list of images
         # Wrap single image in a list
-        images = [image]
+        images = [bgr_to_rgb(image)]  # the model expects RGB
 
         # Run inference
         depth_prediction = self.model.inference(images)

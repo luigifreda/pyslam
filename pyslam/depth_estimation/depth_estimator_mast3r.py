@@ -17,6 +17,7 @@
 * along with PYSLAM. If not, see <http://www.gnu.org/licenses/>.
 """
 
+import argparse
 import cv2
 import numpy as np
 import os
@@ -34,7 +35,7 @@ from pyslam.utilities.dust3r import (
 )  # , invert_dust3r_preprocess_depth
 from pyslam.utilities.depth import img_from_depth, PointCloud, point_cloud_to_depth
 
-from .depth_estimator_base import DepthEstimator
+from .depth_estimator_base import DepthEstimator, bgr_to_rgb
 
 from mast3r.model import AsymmetricMASt3R
 from dust3r.inference import inference
@@ -76,7 +77,10 @@ class DepthEstimatorMast3r(DepthEstimator):
         # Load model and preprocessing transform
         from pyslam.visual_models.legacy_weights import ensure_legacy_weights
 
-        model = AsymmetricMASt3R.from_pretrained(ensure_legacy_weights(model_name)).to(device)
+        # The checkpoint holds an argparse.Namespace, which torch.load refuses by default since
+        # PyTorch 2.6 (weights_only=True) unless it is allowlisted.
+        with torch.serialization.safe_globals([argparse.Namespace]):
+            model = AsymmetricMASt3R.from_pretrained(ensure_legacy_weights(model_name))
         model = model.to(device).eval()
         transform = None
         super().__init__(
@@ -96,6 +100,7 @@ class DepthEstimatorMast3r(DepthEstimator):
             images = [image, image]
         else:
             images = [image, image_right]
+        images = [bgr_to_rgb(img) for img in images]  # the model expects RGB
         images = dust3r_preprocess_images(images, self.inference_size)
 
         # get inference output
@@ -110,7 +115,6 @@ class DepthEstimatorMast3r(DepthEstimator):
         for i in range(len(rgb_imgs)):
             rgb_imgs[i] = (rgb_imgs[i] + 1) / 2
             rgb_imgs[i] = rgb_imgs[i].squeeze(0).permute(1, 2, 0).cpu().numpy()
-            rgb_imgs[i] = cv2.cvtColor(rgb_imgs[i], cv2.COLOR_RGB2BGR)
 
         # extract predicted confidence
         conf = [output["pred1"]["conf"][0]]  # + [output['pred2']['conf'][0]]

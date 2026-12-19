@@ -74,13 +74,17 @@ class SceneFromViewsDepthAnythingV3(SceneFromViewsBase):
     def preprocess_images(self, images: List[np.ndarray], **kwargs) -> List[np.ndarray]:
         """
         Preprocess images for Depth Anything V3.
-        The model handles preprocessing internally, so we just return the images.
+        The model handles preprocessing internally: we only convert the images of pySLAM (BGR) to
+        RGB, which the model expects for numpy arrays.
 
         Args:
             images: List of input images
             **kwargs: Additional preprocessing parameters (not used for this model)
         """
-        return images
+        return [
+            cv2.cvtColor(img, cv2.COLOR_BGR2RGB) if img.ndim == 3 and img.shape[2] == 3 else img
+            for img in images
+        ]
 
     def infer(self, processed_images: List[np.ndarray], **kwargs):
         """
@@ -134,6 +138,11 @@ class SceneFromViewsDepthAnythingV3(SceneFromViewsBase):
             depth_maps = depth_maps.cpu().numpy()
         if isinstance(depth_prediction_processed_images, torch.Tensor):
             depth_prediction_processed_images = depth_prediction_processed_images.cpu().numpy()
+        if depth_prediction_processed_images is not None:
+            # back to BGR, pySLAM's convention (the model got RGB, see preprocess_images())
+            depth_prediction_processed_images = np.ascontiguousarray(
+                np.asarray(depth_prediction_processed_images)[..., ::-1]
+            )
         if extrinsics is not None and isinstance(extrinsics, torch.Tensor):
             extrinsics = extrinsics.cpu().numpy()
         if intrinsics is not None and isinstance(intrinsics, torch.Tensor):

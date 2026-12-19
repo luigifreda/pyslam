@@ -34,7 +34,7 @@ from pyslam.utilities.depth import img_from_depth
 from pyslam.utilities.logging import Printer
 from pyslam.utilities.system import set_rlimit
 
-from .depth_estimator_base import DepthEstimator
+from .depth_estimator_base import DepthEstimator, bgr_to_rgb
 
 import torch
 
@@ -150,9 +150,9 @@ class DepthEstimatorRaftStereo(DepthEstimator):
             raise ValueError(message)
         with torch.no_grad():
             # Compute disparity map
-            image1 = torch.from_numpy(image).permute(2, 0, 1).float()
+            image1 = torch.from_numpy(bgr_to_rgb(image)).permute(2, 0, 1).float()
             image1 = image1[None].to(self.device)
-            image2 = torch.from_numpy(image_right).permute(2, 0, 1).float()
+            image2 = torch.from_numpy(bgr_to_rgb(image_right)).permute(2, 0, 1).float()
             image2 = image2[None].to(self.device)
 
             padder = InputPadder(image1.shape, divis_by=32)

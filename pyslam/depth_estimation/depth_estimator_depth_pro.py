@@ -36,7 +36,7 @@ from pyslam.utilities.depth import img_from_depth
 from pyslam.utilities.logging import Printer
 from pyslam.utilities.system import set_rlimit
 
-from .depth_estimator_base import DepthEstimator
+from .depth_estimator_base import DepthEstimator, bgr_to_rgb
 
 
 kScriptPath = os.path.realpath(__file__)
@@ -86,7 +86,7 @@ class DepthEstimatorDepthPro(DepthEstimator):
 
     # Return the predicted depth map and the point cloud (if any)
     def infer(self, image, image_right=None):
-        image = self.transform(image)
+        image = self.transform(bgr_to_rgb(image))  # the model expects RGB
         f_px = torch.tensor(self.camera.fx) if self.camera is not None else None
         prediction = self.model.infer(image, f_px=f_px)
         # Extract depth and focal length.
