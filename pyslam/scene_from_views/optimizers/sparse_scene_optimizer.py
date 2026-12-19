@@ -142,10 +142,10 @@ class SparseSceneOptimizer(SceneOptimizerBase):
 
         # Get base parameters from config or kwargs
         base_config = {
-            "lr1": optimizer_kwargs.get("lr1", self.kwargs.get("lr1", 0.08)),
-            "niter1": optimizer_kwargs.get("niter1", self.kwargs.get("niter1", 600)),
-            "lr2": optimizer_kwargs.get("lr2", self.kwargs.get("lr2", 0.02)),
-            "niter2": optimizer_kwargs.get("niter2", self.kwargs.get("niter2", 300)),
+            "lr1": optimizer_kwargs.get("lr1", self.kwargs.get("lr1", 0.07)),
+            "niter1": optimizer_kwargs.get("niter1", self.kwargs.get("niter1", 500)),
+            "lr2": optimizer_kwargs.get("lr2", self.kwargs.get("lr2", 0.014)),
+            "niter2": optimizer_kwargs.get("niter2", self.kwargs.get("niter2", 200)),
         }
 
         # Apply adaptive scaling if enabled and subsample != 8

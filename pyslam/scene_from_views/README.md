@@ -548,7 +548,7 @@ reconstructor = SceneFromViewsMast3r(
         "matching_conf_thr": 5.0,
         "shared_intrinsics": False,
         "optim_level": "refine+depth",
-        "kinematic_mode": "hclust-ward",
+        "kinematic_mode": "mst",
     }
 )
 ```
@@ -583,7 +583,10 @@ optimizer_config = {
 - `matching_conf_thr` (float, default: 5.0): Matching confidence threshold
 - `shared_intrinsics` (bool, default: False): Whether to use shared intrinsics
 - `optim_level` (str, default: "refine+depth"): Optimization level ('coarse', 'refine', 'refine+depth')
-- `kinematic_mode` (str, default: "hclust-ward"): Kinematic chain mode ('mst', 'hclust-ward', 'hclust-complete', etc.)
+- `kinematic_mode` (str, default: "mst"): Kinematic chain mode ('mst', 'hclust-ward', 'hclust-complete', etc.)
+- `backend` (str, default: "upstream"): Alignment code, "upstream" (MASt3R's own) or "pyslam" (pySLAM's modified copy, kept for comparison)
+
+These defaults (`DEFAULT_SPARSE_OPTIMIZER_CONFIG` in `optimizers/scene_optimizer_config.py`) are the ones of MASt3R's demo.
 
 ### Global Scene Optimization Details
 

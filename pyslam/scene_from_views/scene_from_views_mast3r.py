@@ -279,7 +279,7 @@ class SceneFromViewsMast3r(SceneFromViewsBase):
         )
         subsample = kwargs.pop("subsample", self.optimizer_config.get("subsample", 8))
         kinematic_mode = kwargs.pop(
-            "kinematic_mode", self.optimizer_config.get("kinematic_mode", "hclust-ward")
+            "kinematic_mode", self.optimizer_config.get("kinematic_mode", "mst")
         )
 
         imgs_preproc = processed_images

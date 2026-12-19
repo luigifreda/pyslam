@@ -60,6 +60,9 @@ DEFAULT_DENSE_OPTIMIZER_CONFIG: Dict[str, Any] = {
 # TROUBLESHOOTING: Weird maps → reduce lr1/lr2; Clusters (subsample=4) → lr1=0.05, niter1=900, lr2=0.012, niter2=450, matching_conf_thr=4.5.
 #                  Depth noise at discontinuities → reduce lr2 to 0.01-0.015, increase niter2 to 400-500, lower matching_conf_thr to 5.0-6.0.
 # ============================================================================
+# The values below are the defaults of MASt3R's demo. On 16 sets of 8 TUM views they gave a better
+# F-score and Chamfer distance than the previous ones (lr1=0.08, niter1=600, lr2=0.01, niter2=500,
+# matching_conf_thr=7.0, optim_level="refine"), which dated from the "pyslam" backend.
 DEFAULT_SPARSE_OPTIMIZER_CONFIG: Dict[str, Any] = {
     "type": SceneOptimizerType.SPARSE.value,
     # subsample: Anchor point spacing (default: 8). Lower = more points (quadratically).
@@ -69,24 +72,24 @@ DEFAULT_SPARSE_OPTIMIZER_CONFIG: Dict[str, Any] = {
     "subsample": 8,
     # COARSE STAGE (Stage 1): Optimizes poses/scales (freezes intrinsics/depths). Loss: 3D point matching (gamma_loss 1.5).
     # lr1: Coarse learning rate (range: 0.05-0.15 for subsample=8). subsample=4: 0.04-0.06, subsample=2: 0.03-0.04.
-    "lr1": 0.08,
+    "lr1": 0.07,
     # niter1: Coarse iterations (range: 400-800 for subsample=8). subsample=4: 800-1000, subsample=2: 1000-1200.
-    "niter1": 600,
+    "niter1": 500,
     # FINE STAGE (Stage 2): Optimizes poses/intrinsics/depths. Loss: 2D reprojection (gamma_loss 0.5).
     # lr2: Fine learning rate (range: 0.01-0.05 for subsample=8). subsample=4: 0.01-0.015, subsample=2: 0.008-0.01.
     #      Depth noise at discontinuities: reduce to 0.01-0.015 for smoother depth optimization.
-    "lr2": 0.01,
+    "lr2": 0.014,
     # niter2: Fine iterations (range: 200-500). Critical for depth quality. subsample=4: 400-500.
     #         Depth noise at discontinuities: increase to 400-500 for better convergence.
-    "niter2": 500,
+    "niter2": 200,
     # matching_conf_thr: Confidence threshold for correspondences (range: 3.0-7.0). subsample=4 clustering: try 4.0-4.5.
-    #                    Depth noise at discontinuities: lower to 5.0-6.0 to get more edge correspondences (current: 7.0 may be too high).
-    "matching_conf_thr": 7.0,
+    #                    Depth noise at discontinuities: lower to 5.0-6.0 to get more edge correspondences.
+    "matching_conf_thr": 5.0,
     # shared_intrinsics: Share intrinsics across cameras (False = per-camera intrinsics).
     "shared_intrinsics": False,
     # optim_level: "coarse" (niter2=0), "refine" (no depth), "refine+depth" (full optimization).
-    # "refine" seems to work the best so far. "refine+depth" is adding noise to the depth maps.
-    "optim_level": "refine",
+    # If the depth maps look noisy, try "refine".
+    "optim_level": "refine+depth",
     # kinematic_mode: "mst" (MASt3R's default) or "hclust-ward" (hierarchical clustering).
     "kinematic_mode": "mst",
     # backend: "upstream" (MASt3R's own alignment code) or "pyslam" (pySLAM's modified copy in
