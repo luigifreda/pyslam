@@ -270,7 +270,7 @@ def find_poses_associations(
         t_wi_gt_interpolated = (
             1 - ratio
         ) * gt_t_wi_j + ratio * gt_t_wi_jp1  # gt_t_wi_j + ratio * (gt_t_wi_jp1-gt_t_wi_j)
-        delta_R = gt_R_wi_jp1 @ gt_R_wi_j.T
+        delta_R = gt_R_wi_j.T @ gt_R_wi_jp1  # rotation j -> j+1 in the frame of pose j
         if not is_so3(delta_R):
             delta_R = closest_rotation_matrix(delta_R)
         R_wi_gt_interpolated = gt_R_wi_j @ so3_exp(ratio * so3_log(delta_R))
