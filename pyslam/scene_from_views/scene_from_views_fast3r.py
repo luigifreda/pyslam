@@ -39,22 +39,32 @@ import pyslam.config as config
 config.cfg.set_lib("fast3r")
 
 
+# precision of Fast3R -> what fast3r's inference() calls dtype. It is used only to set the autocast, and only
+# these values are understood: any other one (torch.float32 too, which upstream's README and demo
+# pass) silently selects CUDA's default autocast type, fp16.
+kFast3rPrecisions = {
+    "amp_fp16": torch.float16,  # what upstream's README and demo get
+    "amp_bf16": torch.bfloat16,
+    "fp32": "32",  # no autocast (the attention itself always runs in bf16, see croco/models/blocks.py)
+}
+
+
 def _fix_fast3r_curope_under_autocast():
     """
-    Make Fast3R's CUDA RoPE work under autocast with recent PyTorch.
+    Make Fast3R usable when its CUDA RoPE kernel (cuRoPE) is compiled.
 
-    Fast3R runs inference under fp16/bf16 autocast, and its attention blocks call RoPE inside
-    torch.autocast(dtype=torch.float32). Older PyTorch rejected float32 for CUDA autocast and
-    disabled it, so the in-place cuRoPE kernel rotated the half-precision tokens directly.
-    PyTorch >= 2.x accepts it: custom_fwd(cast_inputs=torch.float32) then rotates an fp32 copy,
-    while cuRoPE2D.forward returns the original, unrotated tokens. The model then runs without
-    its 2D positional encoding and predicts degenerate point maps (all camera poses ~identity).
+    Upstream's README asks NOT to compile it: "it would mess up Fast3R's prediction". The reason:
+    Fast3R's cuRoPE2D_func casts its inputs to fp32 under autocast (custom_fwd(cast_inputs=...)),
+    so the in-place kernel rotates an fp32 copy of the half-precision tokens, and cuRoPE2D.forward
+    then returns the original, unrotated tokens. The model runs without its 2D positional encoding
+    and predicts degenerate point maps (all the camera poses almost the same), without any error.
+    install_fast3r.sh doesn't compile the kernel any more, but older installs have it.
     Here forward returns the tensor the autograd function produced, in the input dtype.
     """
     try:
         from fast3r.croco.models.curope import curope2d
     except Exception:
-        return  # the CUDA kernel is not built: Fast3R uses its pure PyTorch RoPE, which is fine
+        return  # the kernel is not compiled: Fast3R uses its pure PyTorch RoPE, as upstream wants
     if getattr(curope2d.cuRoPE2D, "_pyslam_autocast_fix", False):
         return
 
@@ -83,6 +93,7 @@ class SceneFromViewsFast3r(SceneFromViewsBase):
         min_conf_thr_percentile=10,
         niter_PnP=100,
         focal_length_estimation_method="first_view_from_global_head",
+        precision="amp_fp16",
         **kwargs,
     ):
         """
@@ -96,6 +107,7 @@ class SceneFromViewsFast3r(SceneFromViewsBase):
             min_conf_thr_percentile: Minimum confidence percentile threshold for alignment
             niter_PnP: Number of iterations for PnP pose estimation
             focal_length_estimation_method: Method for focal length estimation
+            precision: "amp_fp16" (as upstream's demo), "amp_bf16" or "fp32", see kFast3rPrecisions
         """
         super().__init__(device=device, **kwargs)
 
@@ -115,6 +127,11 @@ class SceneFromViewsFast3r(SceneFromViewsBase):
             checkpoint_dir, device=self.device, is_lightning_checkpoint=is_lightning_checkpoint
         )
 
+        if precision not in kFast3rPrecisions:
+            raise ValueError(
+                f"Fast3R: unknown precision {precision!r}, use one of {sorted(kFast3rPrecisions)}"
+            )
+        self.precision = precision
         self.image_size = image_size
         self.min_conf_thr_percentile = min_conf_thr_percentile
         self.niter_PnP = niter_PnP
@@ -179,7 +196,7 @@ class SceneFromViewsFast3r(SceneFromViewsBase):
         """
         from fast3r.dust3r.inference_multiview import inference
 
-        dtype = kwargs.get("dtype", torch.float32)
+        precision = kwargs.get("precision", self.precision)
         verbose = kwargs.get("verbose", True)
         profiling = kwargs.get("profiling", False)
 
@@ -189,7 +206,7 @@ class SceneFromViewsFast3r(SceneFromViewsBase):
             processed_images,
             self.model,
             self.device,
-            dtype=dtype,
+            dtype=kFast3rPrecisions[precision],
             verbose=verbose,
             profiling=profiling,
         )
