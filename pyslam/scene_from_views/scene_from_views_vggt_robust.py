@@ -359,6 +359,8 @@ class SceneFromViewsVggtRobust(SceneFromViewsBase):
             logits = torch.einsum("bhqd,bhtd->bhqt", q_first_image, K_slice) * scale
             probs = torch.softmax(logits, dim=-1)
             attn_first_image = probs.mean(dim=1).mean(dim=1)[0]
+            # (heads, patches, all tokens) in fp32: about 0.8 GB each for 12 views
+            del logits, probs
 
             attn_maps: List[torch.Tensor] = []
             for img_idx in range(num_images_in_seq):
@@ -437,9 +439,13 @@ class SceneFromViewsVggtRobust(SceneFromViewsBase):
                 f"survivors={survivors}"
             )
 
+        # free the scoring tensors and, for a second pass, the first predictions
         del aggregated_tokens_list, aggregated_tokens_selected, global_tokens
+        feature = layer_feat = layer_feat_norm = ref_feat_norm = None
+        Q = K = q_first_image = K_slice = None
         if survivors and len(survivors) < num_images_total:
-            del predictions_full  # free it before the second pass
+            del predictions_full, images_device
+            safe_empty_cache()
             images_subset = (
                 images[:, survivors, ...] if images.ndim == 5 else images[survivors, ...]
             )
