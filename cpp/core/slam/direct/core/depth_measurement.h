@@ -44,13 +44,15 @@ cv::Mat as_gray8(const cv::Mat &img);
 double sample_depth(const cv::Mat &depth, const Vec2d &uv, double depth_factor);
 
 // Gate for every new landmark: depth in (seed_min_depth, seed_max_depth), the configured range
-// the depth filter and the epipolar search also use. Nonlinear models keep a positive optical-axis
-// depth and apply the window to the ray length. An undistorted pinhole checks z.
+// the depth filter and the epipolar search also use. An undistorted pinhole checks z. Raw-pixel
+// models apply the window to the ray length; the rational pinhole also keeps z > 0, while
+// Kannala-Brandt and double sphere accept points beside or behind the camera plane.
 bool metric_point_ok(const Camera &camera, const DirectSlamParams &params, const Vec3d &X);
 
 // Depth images and rectified disparity store camera-frame z. The bearing lies on z = 1
-// for a pinhole, so this matches unproject_point_3d there. Same lift as the photometric
-// aligner, so map points and warp reference points agree for raw-pixel cameras.
+// for a pinhole, so this matches unproject_point_3d there. A ray at or behind the camera
+// plane has no such depth and is rejected for every model. Use lift_reference_point() for a
+// tracking depth (seeds, photometric references), which is a range on wide-angle models.
 bool lift_pixel_depth(const Camera &camera, const Vec2d &uv, double z, Vec3d &X);
 
 // Rectified KITTI-style cameras store the baseline in Camera::bf and have no
@@ -62,6 +64,14 @@ bool triangulate_match(const Camera &camera, const DirectSlamParams &params, con
 // Expected right-image pixel of a left-camera point Xc observed at uv, used to seed stereo LK.
 Vec2d predict_right_pixel(const Camera &camera, const Vec3d &Xc, const Vec2d &uv);
 
+// Start pixels of stereo LK for corners without a landmark. On a calibrated rig the relative
+// rotation and the right intrinsics shift every point, even at infinity (about 10 px on TUM-VI),
+// so each ray is placed at the middle of the depth range, sqrt(seed_min_depth * seed_max_depth),
+// and projected into the right camera. Falls back to the left pixel when that is not possible,
+// and on a rectified pair.
+std::vector<Vec2d> initial_right_pixels(const Camera &camera, const DirectSlamParams &params,
+                                        const std::vector<Vec2d> &pixels);
+
 // One sensor measurement per input pixel.
 struct PixelMeasurement {
     bool ok = false;           // A metric 3D point was measured.
@@ -72,8 +82,8 @@ struct PixelMeasurement {
 };
 
 // RGBD samples the depth image. Stereo (sensor STEREO with a right image) matches every
-// pixel into the right image with pyramidal LK, seeded by right_init (or the left pixel when
-// right_init is empty), and triangulates. Stereo matching is LK in every tracking mode: it
+// pixel into the right image with pyramidal LK, seeded by right_init (or initial_right_pixels()
+// when right_init is empty), and triangulates. Stereo matching is LK in every tracking mode: it
 // is a sensor measurement, not pose tracking. Other inputs return entries with ok == false.
 std::vector<PixelMeasurement> measure_pixels(const Camera &camera, const DirectSlamParams &params,
                                              const cv::Mat &gray, const cv::Mat &gray_right,
@@ -87,5 +97,17 @@ std::vector<PixelMeasurement> measure_live_points(const Camera &camera, const Di
                                                   const cv::Mat &gray, const cv::Mat &gray_right,
                                                   const cv::Mat &depth, const Eigen::Isometry3d &Tcw,
                                                   const std::vector<LivePoint> &live_points);
+
+// True when the current stereo or RGBD depths agree with the landmarks seen from Tcw. `points` hold
+// their pixels in the current image. A pose fitted to wrong matches after a loss can have enough
+// reprojection inliers, but the sensor then contradicts the map. At least kMinDepthChecks points must
+// be measurable, and kMinDepthAgreement of those must agree. The bar is high because the check is
+// repeated on every lost frame: refusing a good pose costs one frame, accepting a bad one the map.
+// Monocular input has no such check and returns true.
+constexpr int kMinDepthChecks = 6;
+constexpr double kMinDepthAgreement = 0.75;
+bool depth_confirms_pose(const Camera &camera, const DirectSlamParams &params, const cv::Mat &gray,
+                         const cv::Mat &gray_right, const cv::Mat &depth, const Eigen::Isometry3d &Tcw,
+                         const std::vector<LivePoint> &points);
 
 } // namespace pyslam

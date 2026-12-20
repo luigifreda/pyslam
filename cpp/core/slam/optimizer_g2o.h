@@ -61,7 +61,8 @@ class OptimizerG2o {
         const std::vector<KeyFramePtr> &keyframes, const std::vector<MapPointPtr> &points,
         std::optional<int> local_window_size = std::nullopt, bool fixed_points = false,
         int rounds = 10, int loop_kf_id = 0, bool use_robust_kernel = false,
-        bool *abort_flag = nullptr, bool fill_result_dict = false, bool verbose = false);
+        bool *abort_flag = nullptr, bool fill_result_dict = false, bool verbose = false,
+        bool is_global_ba = false);
 
     static BundleAdjustmentResult global_bundle_adjustment(
         const std::vector<KeyFramePtr> &keyframes, const std::vector<MapPointPtr> &points,

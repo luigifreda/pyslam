@@ -29,6 +29,8 @@ struct BundleAdjustmentResult {
     double mean_squared_error = -1.0;
     std::unordered_map<int, Eigen::Matrix4d> keyframe_updates;
     std::unordered_map<int, Eigen::Vector3d> point_updates;
+    // Global BA only: keyframes left out of the updates for lack of inlier observations.
+    int num_untrusted_keyframes = 0;
 };
 
 struct PoseOptimizationResult {

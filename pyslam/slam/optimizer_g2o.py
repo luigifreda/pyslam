@@ -92,6 +92,7 @@ def bundle_adjustment(
     result_dict=None,
     verbose=False,
     print=print,
+    is_global_ba=False,
 ):
     """
     Optimize pixel reprojection error, bundle adjustment.
@@ -104,6 +105,11 @@ def bundle_adjustment(
     else:
         local_frames = keyframes[-local_window_size:]
 
+    # Robust rounds, outlier removal, then final rounds on the inliers. Local BA drops the robust
+    # kernel in the final rounds. Global BA keeps it: right after a loop correction many
+    # observations near the loop are still inconsistent, the removal can leave a keyframe with a
+    # handful of edges, and non-robust rounds then move it to an arbitrary pose. Such keyframes
+    # are also left out of the updates below (kGBAMinKeyframeInlierObservations).
     robust_rounds = rounds // 2 if use_robust_kernel else 0
     final_rounds = rounds - robust_rounds
     print(
@@ -138,6 +144,8 @@ def bundle_adjustment(
     thHuberStereo = math.sqrt(7.815)  # chi-square 3 DOFS
 
     graph_keyframes, graph_points, graph_edges = {}, {}, {}
+    graph_edge_keyframes = {}  # edge -> observing keyframe
+    removed_edges = set()  # outlier edges set to level 1
 
     # add frame vertices to graph
     for kf in (
@@ -229,6 +237,7 @@ def bundle_adjustment(
 
             opt.add_edge(edge)
             graph_edges[edge] = is_stereo_obs
+            graph_edge_keyframes[edge] = kf
             num_edges += 1
 
     if abort_flag.value:
@@ -250,6 +259,8 @@ def bundle_adjustment(
         # when the abort flag stops it before its first iteration, or those of a rejected Levenberg
         # step. Recompute them before reading any chi2.
         opt.compute_active_errors()
+
+    if robust_rounds > 0:
         # check inliers observation
         for edge, is_stereo in graph_edges.items():
 
@@ -258,14 +269,44 @@ def bundle_adjustment(
             if chi2_check_failure or not edge.is_depth_positive():
                 edge.set_level(1)
                 num_bad_edges += 1
-            edge.set_robust_kernel(None)
+                removed_edges.add(edge)
+            if not is_global_ba:
+                edge.set_robust_kernel(None)
 
     if abort_flag.value:
         return -1, result_dict
 
-    opt.initialize_optimization()
-    opt.optimize(final_rounds)
-    opt.compute_active_errors()
+    if final_rounds > 0:
+        opt.initialize_optimization()
+        opt.optimize(final_rounds)
+        opt.compute_active_errors()
+
+    # An aborted global BA stopped part way: its estimates are neither the input map nor an
+    # optimum, so publish nothing. Read the flag before the sync thread is shut down below.
+    aborted = bool(abort_flag.value)
+
+    # Global BA: a non-fixed keyframe with too few inlier observations is under-constrained.
+    # Its update is dropped, and the GBA correction carries it with its spanning-tree parent.
+    untrusted_keyframes = set()
+    if is_global_ba and not aborted:
+        kf_num_inliers = {}
+        for edge, is_stereo in graph_edges.items():
+            if edge in removed_edges:
+                continue
+            th = chi2Stereo if is_stereo else chi2Mono
+            if edge.chi2() <= th and edge.is_depth_positive():
+                kf = graph_edge_keyframes[edge]
+                kf_num_inliers[kf] = kf_num_inliers.get(kf, 0) + 1
+        for kf, v_se3 in graph_keyframes.items():
+            if v_se3.fixed():
+                continue
+            num_inliers = kf_num_inliers.get(kf, 0)
+            if num_inliers < Parameters.kGBAMinKeyframeInlierObservations:
+                untrusted_keyframes.add(kf)
+                if verbose:
+                    print(
+                        f"bundle_adjustment: keyframe {kf.id} has only {num_inliers} inlier observations, pose not updated"
+                    )
 
     # shut down the sync thread if used and still running
     if sync_flag_thread is not None and sync_flag_thread.is_alive():
@@ -279,16 +320,27 @@ def bundle_adjustment(
     if result_dict is not None:
         keyframe_updates, point_updates = {}, {}
 
+    if is_global_ba and aborted:
+        if result_dict is not None:
+            result_dict["keyframe_updates"] = keyframe_updates
+            result_dict["point_updates"] = point_updates
+            result_dict["num_untrusted_keyframes"] = 0
+        return -1, result_dict
+
     # put frames back
     if keyframe_updates is not None:
         # store the updates in a dictionary
         for kf, v_se3 in graph_keyframes.items():
+            if kf in untrusted_keyframes:
+                continue
             est = v_se3.estimate()
             R, t = est.rotation().matrix(), est.translation()
             T = poseRt(R, t)
             keyframe_updates[kf.id] = T
     else:
         for kf, v_se3 in graph_keyframes.items():
+            if kf in untrusted_keyframes:
+                continue
             est = v_se3.estimate()
             R, t = est.rotation().matrix(), est.translation()
             T = poseRt(R, t)
@@ -330,6 +382,7 @@ def bundle_adjustment(
     if result_dict is not None:
         result_dict["keyframe_updates"] = keyframe_updates
         result_dict["point_updates"] = point_updates
+        result_dict["num_untrusted_keyframes"] = len(untrusted_keyframes)
 
     return mean_squared_error, result_dict
 
@@ -363,6 +416,7 @@ def global_bundle_adjustment(
         result_dict=result_dict,
         verbose=verbose,
         print=print,
+        is_global_ba=True,
     )
     return mean_squared_error, result_dict
 

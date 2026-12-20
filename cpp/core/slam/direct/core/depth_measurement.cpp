@@ -82,7 +82,7 @@ double sample_depth(const cv::Mat &depth, const Vec2d &uv, double depth_factor) 
 }
 
 bool metric_point_ok(const Camera &camera, const DirectSlamParams &params, const Vec3d &X) {
-    if (!X.allFinite() || !(X.z() > 0.0)) {
+    if (!has_tracking_depth(camera, X)) {
         return false;
     }
     const double metric = camera.projects_raw_keypoints() ? X.norm() : X.z();
@@ -90,7 +90,17 @@ bool metric_point_ok(const Camera &camera, const DirectSlamParams &params, const
 }
 
 bool lift_pixel_depth(const Camera &camera, const Vec2d &uv, double z, Vec3d &X) {
-    return lift_reference_point(camera, uv, z, X);
+    if (!(z > 0.0) || !std::isfinite(z)) {
+        return false;
+    }
+    Vec3d bearing;
+    constexpr double kMinBearingZ = 1e-4;
+    if (!camera.unproject_bearing(uv, bearing, nullptr) || !bearing.allFinite() ||
+        !(bearing.z() > kMinBearingZ)) {
+        return false;
+    }
+    X = bearing * (z / bearing.z());
+    return X.allFinite();
 }
 
 bool triangulate_match(const Camera &camera, const DirectSlamParams &params, const Vec2d &left,
@@ -121,6 +131,26 @@ Vec2d predict_right_pixel(const Camera &camera, const Vec3d &Xc, const Vec2d &uv
     return Vec2d(uv.x() - camera.bf / Xc.z(), uv.y());
 }
 
+std::vector<Vec2d> initial_right_pixels(const Camera &camera, const DirectSlamParams &params,
+                                        const std::vector<Vec2d> &pixels) {
+    std::vector<Vec2d> right = pixels;
+    if (!camera.right_camera) {
+        return right;
+    }
+    const double depth = std::sqrt(params.seed_min_depth * params.seed_max_depth);
+    for (size_t i = 0; i < pixels.size(); ++i) {
+        Vec3d X;
+        if (!lift_reference_point(camera, pixels[i], depth, X)) {
+            continue;
+        }
+        const Vec2d predicted = predict_right_pixel(camera, X, pixels[i]);
+        if (predicted.allFinite()) {
+            right[i] = predicted;
+        }
+    }
+    return right;
+}
+
 std::vector<PixelMeasurement> measure_pixels(const Camera &camera, const DirectSlamParams &params,
                                              const cv::Mat &gray, const cv::Mat &gray_right,
                                              const cv::Mat &depth, const std::vector<Vec2d> &pixels,
@@ -139,8 +169,9 @@ std::vector<PixelMeasurement> measure_pixels(const Camera &camera, const DirectS
         return measured;
     }
     // The right pixel comes from pyramidal Lucas-Kanade, not from a descriptor match.
-    const LkTrack tracked =
-        track_pyramidal_lk(gray, gray_right, pixels, right_init.empty() ? pixels : right_init, params);
+    const LkTrack tracked = track_pyramidal_lk(
+        gray, gray_right, pixels, right_init.empty() ? initial_right_pixels(camera, params, pixels) : right_init,
+        params);
     for (size_t i = 0; i < pixels.size(); ++i) {
         if (!tracked.status[i]) {
             continue;
@@ -166,6 +197,38 @@ std::vector<PixelMeasurement> measure_live_points(const Camera &camera, const Di
     }
     const bool stereo = camera.sensor_type == SensorType::STEREO;
     return measure_pixels(camera, params, gray, stereo ? gray_right : cv::Mat(), depth, left, right_init);
+}
+
+bool depth_confirms_pose(const Camera &camera, const DirectSlamParams &params, const cv::Mat &gray,
+                         const cv::Mat &gray_right, const cv::Mat &depth, const Eigen::Isometry3d &Tcw,
+                         const std::vector<LivePoint> &points) {
+    if (camera.sensor_type == SensorType::MONOCULAR) {
+        return true;
+    }
+    std::vector<Vec2d> pixels;
+    pixels.reserve(points.size());
+    for (const LivePoint &point : points) pixels.push_back(point.uv);
+    // The right-image search must not start from the pose under test.
+    const bool stereo = camera.sensor_type == SensorType::STEREO;
+    const std::vector<PixelMeasurement> measured =
+        measure_pixels(camera, params, gray, stereo ? gray_right : cv::Mat(), depth, pixels);
+    constexpr double kMaxDepthRatioError = 0.1;
+    int checked = 0;
+    int agreeing = 0;
+    for (size_t i = 0; i < points.size(); ++i) {
+        if (!measured[i].ok) continue;
+        ++checked;
+        const Vec3d X = Tcw * points[i].position_w;
+        if (!has_tracking_depth(camera, X, kMinTrackingDepth)) continue;
+        bool agrees = std::abs(measured[i].X.norm() / X.norm() - 1.0) <= kMaxDepthRatioError;
+        if (!agrees && measured[i].has_right) {
+            // One pixel is more than 10% of the depth of a far point.
+            const Vec2d error = predict_right_pixel(camera, X, points[i].uv) - measured[i].uv_right;
+            agrees = error.squaredNorm() <= params.chi2_threshold;
+        }
+        agreeing += agrees;
+    }
+    return checked >= kMinDepthChecks && agreeing >= kMinDepthAgreement * checked;
 }
 
 } // namespace pyslam

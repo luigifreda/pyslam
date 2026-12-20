@@ -19,6 +19,7 @@
 
 
 #include "slam/direct/core/direct_backend.h"
+#include "slam/direct/geometry/ray_geometry.h"
 #include "camera/camera_model_math.h"
 #include "common/owned_g2o_optimizer.h"
 
@@ -51,7 +52,7 @@ class ProjectionEdge : public g2o::BaseBinaryEdge<2, Vec2d, PointVertex, PoseVer
         Vec2d uv;
         // Pose maps world to left camera; extrinsic_ then selects the observing camera.
         const Vec3d X = extrinsic_ * pose->estimate().map(point->estimate());
-        if (X.z() > 1e-6 && camera_.project_with_jacobian(X, uv, nullptr))
+        if (has_tracking_depth(camera_, X, 1e-6) && camera_.project_with_jacobian(X, uv, nullptr))
             _error = _measurement - uv;
         else
             _error.setConstant(1e4);
@@ -63,7 +64,7 @@ class ProjectionEdge : public g2o::BaseBinaryEdge<2, Vec2d, PointVertex, PoseVer
         const Vec3d X = extrinsic_ * Xleft;
         Vec2d uv;
         Eigen::Matrix<double, 2, 3> J;
-        if (X.z() <= 1e-6 || !camera_.project_with_jacobian(X, uv, &J)) {
+        if (!has_tracking_depth(camera_, X, 1e-6) || !camera_.project_with_jacobian(X, uv, &J)) {
             _jacobianOplusXi.setZero();
             _jacobianOplusXj.setZero();
             return;
@@ -101,32 +102,39 @@ class DepthEdge : public g2o::BaseBinaryEdge<1, double, PointVertex, PoseVertex>
     bool write(std::ostream &) const override { return false; }
 };
 
-// Inverse depth in a chosen camera. This is the monocular scale anchor.
+// Inverse tracking depth (z, or range on a wide-angle model) in a chosen camera. This is the
+// monocular scale anchor.
 class InverseDepthPriorEdge : public g2o::BaseBinaryEdge<1, double, PointVertex, PoseVertex> {
   public:
+    explicit InverseDepthPriorEdge(const Camera &camera) : camera_(camera) {}
     void computeError() override {
         const auto *point = static_cast<const PointVertex *>(_vertices[0]);
         const auto *pose = static_cast<const PoseVertex *>(_vertices[1]);
-        const double z = pose->estimate().map(point->estimate()).z();
-        _error[0] = z > 1e-6 ? 1.0 / z - _measurement : 1e4;
+        const double depth = tracking_depth(camera_, pose->estimate().map(point->estimate()));
+        _error[0] = depth > 1e-6 ? 1.0 / depth - _measurement : 1e4;
     }
     void linearizeOplus() override {
         const auto *point = static_cast<const PointVertex *>(_vertices[0]);
         const auto *pose = static_cast<const PoseVertex *>(_vertices[1]);
         const Vec3d X = pose->estimate().map(point->estimate());
-        if (!(X.z() > 1e-6)) {
+        if (!has_tracking_depth(camera_, X, 1e-6)) {
             _jacobianOplusXi.setZero();
             _jacobianOplusXj.setZero();
             return;
         }
         Eigen::Matrix<double, 3, 6> chain;
         camera_model::g2o_left_se3_jacobian(X, chain);
-        const double scale = -1.0 / (X.z() * X.z());
-        _jacobianOplusXi = scale * pose->estimate().rotation().toRotationMatrix().row(2);
-        _jacobianOplusXj = scale * chain.row(2);
+        const double depth = tracking_depth(camera_, X);
+        Eigen::RowVector3d depth_gradient = Eigen::RowVector3d::UnitZ();
+        if (!camera_.requires_positive_depth()) depth_gradient = X.transpose() / depth;
+        const Eigen::RowVector3d J = -1.0 / (depth * depth) * depth_gradient;
+        _jacobianOplusXi = J * pose->estimate().rotation().toRotationMatrix();
+        _jacobianOplusXj = J * chain;
     }
     bool read(std::istream &) override { return false; }
     bool write(std::ostream &) const override { return false; }
+  private:
+    const Camera &camera_;
 };
 
 // What a residual edge measures. InversePrior is the monocular scale anchor, not an observation.
@@ -140,12 +148,13 @@ struct ObservationEdge {
     Eigen::Isometry3d extrinsic;
     double threshold;
     EdgeKind kind;
+    const Camera *camera; // The observing camera.
     bool inlier() const {
         if (kind == EdgeKind::InversePrior) {
             return true; // Keep the scale anchor in the refinement.
         }
         const Vec3d X = extrinsic * pose->estimate().map(point->estimate());
-        return X.allFinite() && X.z() > 1e-6 && std::isfinite(edge->chi2()) && edge->chi2() <= threshold;
+        return has_tracking_depth(*camera, X, 1e-6) && std::isfinite(edge->chi2()) && edge->chi2() <= threshold;
     }
 };
 } // namespace
@@ -265,14 +274,15 @@ DirectBAResult optimize_direct_map(DirectMap &map, const Camera &camera,
     else right_from_left.translation().x() = -camera.bf / camera.fx;
     const Camera &right_camera = camera.right_camera ? *camera.right_camera : camera;
     auto add_edge = [&](auto *edge, DirectPoint &obs, PointVertex *point, PoseVertex *pose,
-                        const Eigen::Isometry3d &extrinsic, double threshold, EdgeKind kind) {
+                        const Eigen::Isometry3d &extrinsic, double threshold, EdgeKind kind,
+                        const Camera &observer) {
         edge->setVertex(0, point);
         edge->setVertex(1, pose);
         auto *kernel = optimizer.make<g2o::RobustKernelHuber>();
         kernel->setDelta(std::sqrt(threshold));
         edge->setRobustKernel(kernel);
         optimizer.addEdge(edge);
-        edges.push_back({edge, &obs, point, pose, extrinsic, threshold, kind});
+        edges.push_back({edge, &obs, point, pose, extrinsic, threshold, kind, &observer});
     };
     for (size_t i = 0; i < keyframes.size(); ++i) {
         const auto pose_it = poses.find(keyframes[i].id);
@@ -285,29 +295,30 @@ DirectBAResult optimize_direct_map(DirectMap &map, const Camera &camera,
             auto *left = optimizer.make<ProjectionEdge>(camera, identity);
             left->setMeasurement(obs.uv);
             left->setInformation(Eigen::Matrix2d::Identity());
-            add_edge(left, obs, point, pose, identity, params.chi2_threshold, EdgeKind::Left);
+            add_edge(left, obs, point, pose, identity, params.chi2_threshold, EdgeKind::Left, camera);
             if (obs.has_right && !obs.right_outlier) {
                 auto *right = optimizer.make<ProjectionEdge>(right_camera, right_from_left);
                 right->setMeasurement(obs.uv_right);
                 right->setInformation(Eigen::Matrix2d::Identity());
-                add_edge(right, obs, point, pose, right_from_left, params.chi2_threshold, EdgeKind::Right);
+                add_edge(right, obs, point, pose, right_from_left, params.chi2_threshold, EdgeKind::Right,
+                         right_camera);
             }
             if (camera.sensor_type == SensorType::RGBD && obs.has_depth && !obs.depth_outlier) {
                 auto *depth = optimizer.make<DepthEdge>();
                 depth->setMeasurement(obs.depth);
                 const double sigma = params.ba_depth_sigma * std::max(1.0, obs.depth * obs.depth);
                 depth->setInformation(Eigen::Matrix<double, 1, 1>::Constant(1.0 / (sigma * sigma)));
-                add_edge(depth, obs, point, pose, identity, 3.841, EdgeKind::Depth);
+                add_edge(depth, obs, point, pose, identity, 3.841, EdgeKind::Depth, camera);
             }
             const auto landmark = landmarks.find(obs.id);
             if (camera.sensor_type == SensorType::MONOCULAR && landmark != landmarks.end() &&
                 landmark->second.has_inverse_prior && landmark->second.prior_keyframe == keyframes[i].id &&
                 landmark->second.inverse_depth_sigma2 > 0.0) {
-                auto *prior = optimizer.make<InverseDepthPriorEdge>();
+                auto *prior = optimizer.make<InverseDepthPriorEdge>(camera);
                 prior->setMeasurement(landmark->second.inverse_depth_mu);
                 prior->setInformation(Eigen::Matrix<double, 1, 1>::Constant(
                     1.0 / landmark->second.inverse_depth_sigma2));
-                add_edge(prior, obs, point, pose, identity, 1e9, EdgeKind::InversePrior);
+                add_edge(prior, obs, point, pose, identity, 1e9, EdgeKind::InversePrior, camera);
             }
         }
     }

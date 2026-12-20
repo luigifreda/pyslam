@@ -220,5 +220,92 @@ class ImageUndistorterTest(unittest.TestCase):
         self.assertTrue(values <= {0.0, 1.0, 5.0}, values)  # 0 only outside the source image.
         self.assertIsNone(undistorter.depth(None))
 
+
+class ContrastEnhancerTest(unittest.TestCase):
+    def test_matches_the_tum_vi_loader(self):
+        import cv2
+        import numpy as np
+
+        gray = np.random.default_rng(2).integers(90, 110, (96, 128), dtype=np.uint8)
+        expected = cv2.createCLAHE(3.0, (8, 8)).apply(gray)
+        enhancer = main_slam_direct.ContrastEnhancer()
+        original = gray.copy()
+        np.testing.assert_array_equal(enhancer.image(gray), expected)
+        np.testing.assert_array_equal(gray, original)  # The dataset's buffer is not modified.
+        self.assertGreater(expected.std(), 1.5 * gray.std())
+        np.testing.assert_array_equal(enhancer.image(cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)), expected)
+        self.assertIsNone(enhancer.image(None))  # Monocular and RGBD have no right image.
+
+    def test_is_not_applied_twice(self):
+        from types import SimpleNamespace
+
+        for_dataset = main_slam_direct.ContrastEnhancer.for_dataset
+        self.assertIsNone(for_dataset(SimpleNamespace(clahe=("left", "right"))))  # TUM-VI default.
+        self.assertIsNotNone(for_dataset(SimpleNamespace(clahe=None)))  # TUM-VI with clahe: false.
+        self.assertIsNotNone(for_dataset(SimpleNamespace()))
+
+    def run_main(self, sensor_type, *flags):
+        """Dataset images, and those main() passes to DirectSlam.track and loop closing, for one frame."""
+        import numpy as np
+        from types import SimpleNamespace
+
+        rng = np.random.default_rng(3)
+        left, right = (rng.integers(90, 110, (48, 64, 3), dtype=np.uint8) for _ in range(2))
+        dataset = SimpleNamespace(
+            sensor_type=sensor_type, is_ok=True, fps=30, close=lambda: None, getTimestamp=lambda: 0.0,
+            getImageColor=lambda i: left if i == 0 else None, getImageColorRight=lambda i: right,
+            getDepth=lambda i: np.ones((48, 64), np.float32))
+        camera = ImageUndistorterTest.camera(distorted=sensor_type.name == "RGBD")
+        slam, loop = Mock(), Mock()
+        slam.pose.return_value = SimpleNamespace(Ow=np.zeros(3))
+        slam.status_name.return_value = "LOST"
+        slam.last_inliers.return_value = 0
+        slam.num_keyframes.return_value = 100
+        with patch.object(sys, "argv", ["main_slam_direct.py", "--headless", *flags]), \
+             patch.object(main_slam_direct, "Config",
+                          return_value=SimpleNamespace(cam_settings={}, dataset_settings={})), \
+             patch.object(main_slam_direct, "dataset_factory", return_value=dataset), \
+             patch.object(main_slam_direct, "camera_from_config", return_value=camera), \
+             patch.object(main_slam_direct, "USE_CPP", True), \
+             patch.object(main_slam_direct.Parameters, "kUseLoopClosing", True), \
+             patch("pyslam.slam.cpp.DirectSlam", return_value=slam), \
+             patch("pyslam.slam.direct_loop_closing.DirectLoopClosing", return_value=loop), \
+             patch("pyslam.io.ground_truth.groundtruth_factory", return_value=None), \
+             patch("pyslam.io.ground_truth.is_valid_groundtruth", return_value=False), \
+             patch.object(main_slam_direct, "report"):
+            main_slam_direct.main()
+        tracked = slam.track.call_args.args[:2]
+        # A relocalized tracker must restart on the images it tracks.
+        self.assertIs(loop.relocalize.call_args.kwargs["tracked_images"][0], tracked[0])
+        self.assertIs(loop.relocalize.call_args.kwargs["tracked_images"][1], tracked[1])
+        closing = loop.note_tracked_frame.call_args.args[:2]
+        self.assertIs(loop.relocalize.call_args.args[0], closing[0])
+        return (left, right), tracked, closing
+
+    def test_option_filters_both_stereo_images_and_is_off_by_default(self):
+        import numpy as np
+        from pyslam.io.dataset_types import SensorType
+
+        (left, right), tracked, _ = self.run_main(SensorType.STEREO)
+        self.assertIs(tracked[0], left)
+        self.assertIs(tracked[1], right)
+        (left, right), tracked, closing = self.run_main(SensorType.STEREO, "--clahe")
+        self.assertIs(closing[0], left)  # Loop closing keeps the originals.
+        self.assertIs(closing[1], right)
+        for raw, image in zip((left, right), tracked):
+            np.testing.assert_array_equal(image, main_slam_direct.ContrastEnhancer().image(raw))
+
+    def test_option_runs_before_undistortion(self):
+        import numpy as np
+        from pyslam.io.dataset_types import SensorType
+
+        (left, _), tracked, closing = self.run_main(SensorType.RGBD, "--clahe")
+        undistorter = main_slam_direct.ImageUndistorter(ImageUndistorterTest.camera())
+        np.testing.assert_array_equal(
+            tracked[0], undistorter.image(main_slam_direct.ContrastEnhancer().image(left)))
+        np.testing.assert_array_equal(closing[0], undistorter.image(left))
+        self.assertIsNone(tracked[1])
+
+
 if __name__ == "__main__":
     unittest.main()

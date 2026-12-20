@@ -21,6 +21,7 @@
 
 #include "camera/camera_model_math.h"
 #include "slam/direct/core/se3.h"
+#include "slam/direct/geometry/ray_geometry.h"
 
 #include <opencv2/calib3d.hpp>
 
@@ -33,12 +34,12 @@ namespace {
 using Mat66d = Eigen::Matrix<double, 6, 6>;
 using Mat26d = Eigen::Matrix<double, 2, 6>;
 
-bool inside_image(const Camera &camera, const Vec2d &uv, double z) {
+bool inside_image(const Camera &camera, const Vec2d &uv, const Vec3d &Xc) {
     const double u_min = camera.u_max > camera.u_min ? camera.u_min : 0.0;
     const double v_min = camera.v_max > camera.v_min ? camera.v_min : 0.0;
     const double u_max = camera.u_max > camera.u_min ? camera.u_max : static_cast<double>(camera.width);
     const double v_max = camera.v_max > camera.v_min ? camera.v_max : static_cast<double>(camera.height);
-    return z > 0.0 && uv.x() >= u_min && uv.x() < u_max && uv.y() >= v_min && uv.y() < v_max;
+    return has_tracking_depth(camera, Xc) && uv.x() >= u_min && uv.x() < u_max && uv.y() >= v_min && uv.y() < v_max;
 }
 
 void pose_from_rvec_tvec(const cv::Mat &rvec, const cv::Mat &tvec, Eigen::Isometry3d &pose) {
@@ -61,7 +62,7 @@ int raw_pixel_inliers(const Camera &camera, const std::vector<PoseObservation> &
     for (size_t i = 0; i < observations.size(); ++i) {
         const Vec3d Xc = pose * observations[i].point_ref;
         Vec2d uv = Vec2d::Zero();
-        if (!camera.project_with_jacobian(Xc, uv, nullptr) || !inside_image(camera, uv, Xc.z())) {
+        if (!camera.project_with_jacobian(Xc, uv, nullptr) || !inside_image(camera, uv, Xc)) {
             continue;
         }
         if ((observations[i].pixel_cur - uv).squaredNorm() <= chi2) {
@@ -141,6 +142,104 @@ bool seed_bearing_pose(const Camera &camera, const std::vector<PoseObservation> 
     return true;
 }
 
+// Distorted models, optional: RANSAC that scores every hypothesis in raw pixels.
+// seed_bearing_pose() gates on the normalized plane with one radius, sqrt(chi2) / fx. One raw
+// pixel of radial error covers more of that plane away from the optical axis (4x at 60 degrees
+// and 8.7x at 70 on TUM-VI), so the gate rejects good off-axis points. Here the gate is the same
+// number of pixels everywhere, and points past 90 degrees vote too. Minimal samples still come
+// from rays in front of the camera, because the P3P solver takes normalized-plane points.
+bool seed_raw_pixel_pose(const Camera &camera, const std::vector<PoseObservation> &observations,
+                         const DirectSlamParams &params, Eigen::Isometry3d &pose,
+                         std::vector<char> &outlier) {
+    std::vector<cv::Point3d> object_points;
+    std::vector<cv::Point2d> image_points;
+    std::vector<size_t> source;
+    constexpr double kMinBearingZ = 0.05;
+    for (size_t i = 0; i < observations.size(); ++i) {
+        const PoseObservation &obs = observations[i];
+        Vec3d bearing;
+        if (!camera.unproject_bearing(obs.pixel_cur, bearing, nullptr) || !bearing.allFinite() ||
+            !(bearing.normalized().z() > kMinBearingZ)) {
+            continue;
+        }
+        object_points.emplace_back(obs.point_ref.x(), obs.point_ref.y(), obs.point_ref.z());
+        image_points.emplace_back(bearing.x() / bearing.z(), bearing.y() / bearing.z());
+        source.push_back(i);
+    }
+    const int count = static_cast<int>(object_points.size());
+    if (count < 6) {
+        return false;
+    }
+    const cv::Mat K = cv::Mat::eye(3, 3, CV_64F);
+    constexpr int kSampleSize = 4; // P3P plus one point that selects among its solutions.
+    constexpr int kMaxIterations = 100;
+    constexpr double kConfidence = 0.99;
+    cv::RNG rng(0x5EED); // Fixed seed: tracking stays deterministic.
+    int best_inliers = 0;
+    Eigen::Isometry3d best = Eigen::Isometry3d::Identity();
+    std::vector<char> best_outlier, candidate_outlier;
+    const auto score = [&](const cv::Mat &rvec, const cv::Mat &tvec) {
+        Eigen::Isometry3d candidate = Eigen::Isometry3d::Identity();
+        pose_from_rvec_tvec(rvec, tvec, candidate);
+        if (!candidate.matrix().allFinite()) {
+            return;
+        }
+        const int inliers =
+            raw_pixel_inliers(camera, observations, candidate, params.chi2_threshold, candidate_outlier);
+        if (inliers > best_inliers) {
+            best_inliers = inliers;
+            best = candidate;
+            best_outlier = candidate_outlier;
+        }
+    };
+    int needed = kMaxIterations;
+    for (int iteration = 0; iteration < needed; ++iteration) {
+        std::vector<int> sample;
+        while (static_cast<int>(sample.size()) < kSampleSize) {
+            const int index = rng.uniform(0, count);
+            if (std::find(sample.begin(), sample.end(), index) == sample.end()) sample.push_back(index);
+        }
+        std::vector<cv::Point3d> sample_object;
+        std::vector<cv::Point2d> sample_image;
+        for (const int index : sample) {
+            sample_object.push_back(object_points[index]);
+            sample_image.push_back(image_points[index]);
+        }
+        cv::Mat rvec, tvec;
+        if (!cv::solvePnP(sample_object, sample_image, K, cv::noArray(), rvec, tvec, false, cv::SOLVEPNP_P3P)) {
+            continue;
+        }
+        const int previous = best_inliers;
+        score(rvec, tvec);
+        if (best_inliers > previous) {
+            const double ratio = static_cast<double>(best_inliers) / static_cast<double>(observations.size());
+            const double miss = 1.0 - std::pow(ratio, kSampleSize);
+            needed = miss <= 1e-12 ? 0
+                                   : static_cast<int>(std::min<double>(
+                                         kMaxIterations, std::ceil(std::log(1.0 - kConfidence) / std::log(miss))));
+        }
+    }
+    if (best_inliers < 6) {
+        return false;
+    }
+    // Refit on the consensus set, as solvePnPRansac does, and keep the refit only if it gains support.
+    std::vector<cv::Point3d> inlier_object;
+    std::vector<cv::Point2d> inlier_image;
+    for (int i = 0; i < count; ++i) {
+        if (best_outlier[source[i]]) continue;
+        inlier_object.push_back(object_points[i]);
+        inlier_image.push_back(image_points[i]);
+    }
+    cv::Mat rvec, tvec;
+    if (inlier_object.size() >= 6 &&
+        cv::solvePnP(inlier_object, inlier_image, K, cv::noArray(), rvec, tvec, false, cv::SOLVEPNP_EPNP)) {
+        score(rvec, tvec);
+    }
+    pose = best;
+    outlier = best_outlier;
+    return true;
+}
+
 } // namespace
 
 ReprojectionPoseResult estimate_pose_reprojection(const Camera &camera,
@@ -156,9 +255,12 @@ ReprojectionPoseResult estimate_pose_reprojection(const Camera &camera,
     // RANSAC provides a geometric seed independent of an inaccurate motion prediction.
     // LK consistency alone cannot reject matches on moving objects or repetitive texture.
     // An undistorted pinhole keeps one solvePnPRansac on raw pixels. A raw-pixel camera
-    // model lifts each observation once and runs that same call on normalized bearings.
+    // model lifts each observation once and runs that same call on normalized bearings,
+    // or scores its hypotheses in raw pixels with ransac_raw_pixels.
     std::vector<char> outlier(observations.size(), 1);
-    const bool seeded = camera.projects_raw_keypoints()
+    const bool seeded = camera.projects_raw_keypoints() && params.ransac_raw_pixels
+                            ? seed_raw_pixel_pose(camera, observations, params, result.T_cur_ref, outlier)
+                        : camera.projects_raw_keypoints()
                             ? seed_bearing_pose(camera, observations, params, result.T_cur_ref, outlier)
                             : seed_pinhole_pose(camera, observations, params, result.T_cur_ref, outlier);
     if (!seeded) {
@@ -181,7 +283,7 @@ ReprojectionPoseResult estimate_pose_reprojection(const Camera &camera,
                 const Vec3d Xc = result.T_cur_ref * observations[i].point_ref;
                 Vec2d uv = Vec2d::Zero();
                 Eigen::Matrix<double, 2, 3> J_uv_Xc;
-                if (!camera.project_with_jacobian(Xc, uv, &J_uv_Xc) || !inside_image(camera, uv, Xc.z())) {
+                if (!camera.project_with_jacobian(Xc, uv, &J_uv_Xc) || !inside_image(camera, uv, Xc)) {
                     continue;
                 }
                 Eigen::Matrix<double, 3, 6> dXc_dxi;
@@ -236,7 +338,7 @@ ReprojectionPoseResult estimate_pose_reprojection(const Camera &camera,
                     }
                     const Vec3d Xc = result.T_cur_ref * observations[i].point_ref;
                     Vec2d uv = Vec2d::Zero();
-                    if (!camera.project_with_jacobian(Xc, uv, nullptr) || Xc.z() <= 0.0) {
+                    if (!camera.project_with_jacobian(Xc, uv, nullptr) || !has_tracking_depth(camera, Xc)) {
                         new_cost = cost + 1.0;
                         break;
                     }
@@ -256,7 +358,7 @@ ReprojectionPoseResult estimate_pose_reprojection(const Camera &camera,
         for (size_t i = 0; i < observations.size(); ++i) {
             const Vec3d Xc = result.T_cur_ref * observations[i].point_ref;
             Vec2d uv = Vec2d::Zero();
-            if (!camera.project_with_jacobian(Xc, uv, nullptr) || !inside_image(camera, uv, Xc.z())) {
+            if (!camera.project_with_jacobian(Xc, uv, nullptr) || !inside_image(camera, uv, Xc)) {
                 outlier[i] = 1;
                 continue;
             }

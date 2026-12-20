@@ -21,6 +21,7 @@
 #include "common/feature_trails.h"
 
 #include "slam/direct/core/depth_measurement.h"
+#include "slam/direct/geometry/ray_geometry.h"
 #include "slam/direct/features/corner_detection.h"
 #include "slam/direct/core/image_utils.h"
 
@@ -36,7 +37,7 @@ namespace pyslam {
 namespace {
 
 // Keep measured pixels as camera-frame points for points_from_camera.
-std::vector<DirectPoint> measured_points(const std::vector<Vec2d> &pixels,
+std::vector<DirectPoint> measured_points(const Camera &camera, const std::vector<Vec2d> &pixels,
                                          const std::vector<PixelMeasurement> &measured) {
     std::vector<DirectPoint> points;
     points.reserve(pixels.size());
@@ -46,7 +47,7 @@ std::vector<DirectPoint> measured_points(const std::vector<Vec2d> &pixels,
         }
         DirectPoint point;
         point.uv = pixels[i];
-        point.depth = measured[i].X.z();
+        point.depth = tracking_depth(camera, measured[i].X);
         point.position_c = measured[i].X;
         point.has_depth = true;
         points.push_back(point);
@@ -151,7 +152,7 @@ std::vector<DirectPoint> DirectSlam::make_points(const cv::Mat &gray, const cv::
     if (camera_->sensor_type != SensorType::RGBD && gray_right.empty()) {
         throw std::invalid_argument("DirectSlam: stereo tracking requires the right image");
     }
-    return measured_points(pixels, measure_pixels(*camera_, params_, gray, gray_right, depth, pixels));
+    return measured_points(*camera_, pixels, measure_pixels(*camera_, params_, gray, gray_right, depth, pixels));
 }
 
 void DirectSlam::record_keyframe(const cv::Mat &gray, const cv::Mat &gray_right, const cv::Mat &depth,
@@ -177,7 +178,7 @@ void DirectSlam::record_keyframe(const cv::Mat &gray, const cv::Mat &gray_right,
             // being optimized. Otherwise BA would constrain the estimate to itself.
             observation.uv_right = measured[i].uv_right;
             observation.has_right = true;
-            observation.depth = measured[i].X.z();
+            observation.depth = tracking_depth(*camera_, measured[i].X);
             observation.has_depth = true;
         }
         keyframe.points.push_back(observation);
@@ -363,7 +364,7 @@ void DirectSlam::supplement_live_points(const cv::Mat &gray, const cv::Mat &gray
         return;
     }
     const std::vector<DirectPoint> fresh =
-        measured_points(pixels, measure_pixels(*camera_, params_, gray, gray_right, depth, pixels));
+        measured_points(*camera_, pixels, measure_pixels(*camera_, params_, gray, gray_right, depth, pixels));
     if (fresh.empty()) {
         return;
     }
@@ -429,7 +430,7 @@ void DirectSlam::initialize_monocular_map(const cv::Mat &gray, int img_id, doubl
         landmark.position_w = point.position_w;
         // Same monocular scale anchor as a promoted seed, on the reference keyframe.
         if (init.inverse_depth_sigma2[i] > 0.0) {
-            landmark.set_inverse_prior(1.0 / init.X_ref[i].z(), init.inverse_depth_sigma2[i],
+            landmark.set_inverse_prior(1.0 / tracking_depth(*camera_, init.X_ref[i]), init.inverse_depth_sigma2[i],
                                        static_cast<int>(map_.keyframes().size()));
         }
         map_.landmarks_mutable()[point.id] = landmark;
@@ -481,13 +482,29 @@ void DirectSlam::track(const cv::Mat &img, const cv::Mat &img_right, const cv::M
 
     const TrackingFrame frame{gray, gray_right, depth, img_id};
     const Eigen::Isometry3d T_pred_w = has_velocity_ ? velocity_ * previous_pose_ : previous_pose_;
+    // Trackers that align to keyframe images match the brightness of that reference themselves.
+    const cv::Mat last_gray =
+        tracker_->uses_keyframe_images() ? last_gray_ : match_brightness(last_gray_, gray, params_);
     const TrackingResult result =
-        tracker_->track(TrackingInput{frame, last_gray_, live_points_, map_, previous_pose_, T_pred_w});
+        tracker_->track(TrackingInput{frame, last_gray, live_points_, map_, previous_pose_, T_pred_w});
     if (!result.accepted) {
         note_tracking_failure(result.inliers);
         return; // Keep the last accepted image and landmarks for a possible recovery.
     }
     const Eigen::Isometry3d &T_cur_w = result.T_cur_w;
+    if (consecutive_failures_ > 0) {
+        // Resuming after a loss: a wrong pose here would corrupt the map. Stay lost instead.
+        std::vector<LivePoint> tracked;
+        for (size_t i = 0; i < live_points_.size(); ++i) {
+            if (!result.tracked_ok[i]) continue;
+            tracked.push_back(live_points_[i]);
+            tracked.back().uv = result.tracked_uv[i];
+        }
+        if (!depth_confirms_pose(*camera_, params_, gray, gray_right, depth, T_cur_w, tracked)) {
+            note_tracking_failure(result.inliers);
+            return;
+        }
+    }
     consecutive_failures_ = 0;
     set_status_from_inliers(result.inliers);
     // After lost frames the accepted pose is several input frames past the previous one.
@@ -526,8 +543,8 @@ void DirectSlam::track(const cv::Mat &img, const cv::Mat &img_right, const cv::M
         std::vector<double> depths;
         depths.reserve(live_points_.size());
         for (const LivePoint &point : live_points_) {
-            const double z = (T_cur_w * point.position_w).z();
-            if (z > 0.0 && std::isfinite(z)) depths.push_back(z);
+            const double point_depth = tracking_depth(*camera_, T_cur_w * point.position_w);
+            if (point_depth > 0.0 && std::isfinite(point_depth)) depths.push_back(point_depth);
         }
         if (!depths.empty()) {
             std::nth_element(depths.begin(), depths.begin() + depths.size() / 2, depths.end());
@@ -575,7 +592,7 @@ bool DirectSlam::relocalize(const cv::Mat &img, const cv::Mat &img_right, const 
         throw std::invalid_argument("DirectSlam: RGBD requires a matching uint16/float depth image");
     Eigen::Isometry3d Tcw;
     Tcw.matrix() = Tcw_matrix;
-    // Keep matches in front of the camera, inside the image, with distinct landmarks.
+    // Keep matches the camera can see, inside the image, with distinct landmarks.
     std::vector<LivePoint> live;
     std::set<int64_t> used;
     int64_t next_id = next_point_id_;
@@ -588,7 +605,7 @@ bool DirectSlam::relocalize(const cv::Mat &img, const cv::Mat &img_right, const 
             if (it == map_.landmarks().end() || it->second.bad || used.count(id)) continue;
             position_w = it->second.position_w; // The direct landmark, not its descriptor copy.
         }
-        if (!position_w.allFinite() || !((Tcw * position_w).z() > kMinTrackingDepth)) continue;
+        if (!has_tracking_depth(*camera_, Tcw * position_w, kMinTrackingDepth)) continue;
         if (id < 0) {
             id = next_id++;
         }
@@ -596,6 +613,9 @@ bool DirectSlam::relocalize(const cv::Mat &img, const cv::Mat &img_right, const 
         live.push_back(make_live_point(id, pixels[i], position_w));
     }
     if (static_cast<int>(live.size()) <= params_.num_features_tracking_bad) {
+        return false;
+    }
+    if (!depth_confirms_pose(*camera_, params_, gray, gray_right, depth, Tcw, live)) {
         return false;
     }
     // Commit new descriptor landmarks only after the restart has enough support.

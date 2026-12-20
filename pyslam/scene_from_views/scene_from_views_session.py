@@ -347,7 +347,8 @@ class BufferedSession(SceneFromViewsSession):
             mode: "incremental" or "streaming"
             anchors: streaming: first views kept in every run (they fix the solve). Keep it small:
                 once the camera has moved away, anchors that no longer overlap the window can
-                make the run fail (TUM fr1_desk: 4 anchors broke the trajectory, 1 did not)
+                make the run fail (TUM fr1_desk: 4 anchors broke the trajectory at 5 and 15 Hz,
+                1 only at 15 Hz, where the window spans 0.7 s)
             window: streaming: latest non-anchor views in every run
             min_views: views buffered before the first run (e.g. 2 for pairwise models)
             align: align each run to the previous estimates (False: keep the gauge of each run)

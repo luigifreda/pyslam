@@ -20,6 +20,7 @@
 #include "slam/direct/hybrid/hybrid_pose_tracker.h"
 
 #include "slam/direct/core/depth_measurement.h"
+#include "slam/direct/geometry/ray_geometry.h"
 #include "slam/direct/photometric/direct_aligner.h"
 #include "slam/direct/core/image_utils.h"
 
@@ -47,7 +48,7 @@ TrackingResult HybridPoseTracker::track(const TrackingInput &input) {
         for (size_t i = 0; i < points.size(); ++i) {
             if (only_tracked && !tracked_ok[i]) continue;
             reference.pixels.push_back(points[i].uv);
-            reference.depths.push_back((T_prev_w * points[i].position_w).z());
+            reference.depths.push_back(tracking_depth(*camera_, T_prev_w * points[i].position_w));
         }
         return reference;
     };
@@ -65,7 +66,7 @@ TrackingResult HybridPoseTracker::track(const TrackingInput &input) {
             for (size_t i = 0; i < points.size(); ++i) {
                 const Vec3d X = T_cur_w * points[i].position_w;
                 tracked_uv[i] = camera_->project_point(X).first;
-                tracked_ok[i] = aligned.inlier_mask[i] && X.z() > kMinTrackingDepth &&
+                tracked_ok[i] = aligned.inlier_mask[i] && has_tracking_depth(*camera_, X, kMinTrackingDepth) &&
                                 inside_border(tracked_uv[i], gray.size(), params_.border);
                 inliers += tracked_ok[i];
             }
@@ -85,7 +86,7 @@ TrackingResult HybridPoseTracker::track(const TrackingInput &input) {
             const Vec3d X = candidate * points[i].position_w;
             const Vec2d uv = camera_->project_point(X).first;
             const double error = (uv - tracked_uv[i]).squaredNorm();
-            if (X.z() > 0.0 && std::isfinite(error)) {
+            if (has_tracking_depth(*camera_, X) && std::isfinite(error)) {
                 candidate_cost += error;
                 if (error <= params_.chi2_threshold) ++candidate_inliers;
             } else {

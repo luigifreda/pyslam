@@ -45,7 +45,7 @@ struct TrackingFrame {
 // Read-only tracker input, built by DirectSlam for every frame after initialization.
 struct TrackingInput {
     const TrackingFrame &frame;
-    const cv::Mat &last_gray;                // Last accepted image.
+    const cv::Mat &last_gray;                // Last accepted image, at the brightness of the current one.
     const std::vector<LivePoint> &points;    // Live landmarks from the last accepted image.
     const DirectMap &map;
     const Eigen::Isometry3d &T_prev_w;       // Last accepted pose (Tcw).

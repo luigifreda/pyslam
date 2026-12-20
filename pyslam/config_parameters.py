@@ -257,6 +257,10 @@ class Parameters:
     #
     kGBADebugAndPrintToFile = True
     kGBAUseRobustKernel = True
+    # A non-fixed keyframe needs at least this many inlier observations after GBA for its pose to
+    # be trusted. Otherwise its update is dropped and the GBA correction carries it with its
+    # spanning-tree parent. Keep in sync with cpp/core/slam/config_parameters.h.
+    kGBAMinKeyframeInlierObservations = 15
 
     # ================================================================
     # Loop closing

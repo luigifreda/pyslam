@@ -1,0 +1,42 @@
+{
+  "sequence": "rgbd_dataset_freiburg1_desk",
+  "base_path": "/media/luigi/T72/datasets/rgbd_datasets/tum",
+  "settings": "settings/TUM1.yaml",
+  "seed": 0,
+  "device": "cpu",
+  "created_utc": "2026-12-20T13:48:56Z",
+  "commit": "fd6619f430b076b19afa16e955e5cf38d3398471",
+  "worktree_diff": " cpp/core/slam/direct/README.md                     |  21 +-\n cpp/core/slam/direct/core/depth_measurement.cpp    |  71 +++-\n cpp/core/slam/direct/core/depth_measurement.h      |  34 +-\n cpp/core/slam/direct/core/direct_backend.cpp       |  45 +-\n cpp/core/slam/direct/core/direct_frontend.cpp      |  42 +-\n cpp/core/slam/direct/core/direct_params.cpp        |   6 +-\n cpp/core/slam/direct/core/direct_params.h          |  13 +\n cpp/core/slam/direct/core/image_utils.cpp          |  95 +++++\n cpp/core/slam/direct/core/image_utils.h            |  20 +\n .../slam/direct/core/monocular_initializer.cpp     |  10 +-\n cpp/core/slam/direct/core/pose_tracker.h           |   2 +-\n cpp/core/slam/direct/geometry/ray_geometry.cpp     |  28 +-\n cpp/core/slam/direct/geometry/ray_geometry.h       |  19 +-\n .../slam/direct/geometry/reprojection_pose.cpp     | 118 +++++-\n .../slam/direct/hybrid/hybrid_pose_tracker.cpp     |   7 +-\n cpp/core/slam/direct/klt/klt_pose_tracker.cpp      |   3 +-\n cpp/core/slam/direct/photometric/depth_filter.cpp  |  35 +-\n .../slam/direct/photometric/direct_aligner.cpp     |   2 +-\n .../semi_direct/semi_direct_pose_tracker.cpp       |  56 ++-\n .../direct/semi_direct/semi_direct_pose_tracker.h  |  10 +\n cpp/core/slam/direct/tests_cpp/CMakeLists.txt      |   3 +\n .../slam/direct/tests_cpp/test_direct_slam.cpp     | 456 ++++++++++++++++++++-\n .../direct/tests_py/test_direct_loop_monocular.py  |  13 +\n .../slam/direct/tests_py/test_main_slam_direct.py  |  87 ++++\n docs/direct_slam.md                                |  33 +-\n docs/tex/README.md                                 |  30 ++\n docs/tex/document.pdf                              | Bin 12162478 -> 18521344 bytes\n docs/tex/document.tex                              | 321 ++++++++++++---\n main_slam_direct.py                                |  44 +-\n .../scene_from_views_evaluation_manager.py         |  16 +-\n .../scene_from_views/scene_from_views_evaluator.py |   2 +-\n pyslam/slam/direct_loop_closing.py                 |   8 +-\n .../evaluation/test_scene_from_views_evaluation.py |   2 +-\n thirdparty/LightGlue                               |   0\n thirdparty/d2net                                   |   0\n thirdparty/keynet                                  |   0\n thirdparty/lfnet                                   |   0\n thirdparty/r2d2                                    |   0\n thirdparty/vpr                                     |   0\n 39 files changed, 1463 insertions(+), 189 deletions(-)\n",
+  "python": "3.12.11",
+  "numpy": "2.5.5",
+  "opencv": "4.13.0",
+  "script_sha256": "a0afd68ffc7d402b2748164994d31fd0377b7bcd68039e0a81437523c6b67dc1",
+  "method": "ORB2 RGB-D SLAM",
+  "orchestrator": "python",
+  "core": "cpp",
+  "loop_closure": false,
+  "local_mapping": "synchronous",
+  "processed_frames": 301,
+  "frame_range": [
+    0,
+    300
+  ],
+  "num_points": 6201,
+  "num_keyframes": 68,
+  "states": {
+    "NOT_INITIALIZED": 1,
+    "OK": 300
+  },
+  "elapsed_s": 125.40450733696343,
+  "tracker": {
+    "num_features": "1000",
+    "num_levels": "8",
+    "scale_factor": "1.2",
+    "detector_type": "ORB2",
+    "descriptor_type": "ORB2",
+    "sigma_level0": "1.0",
+    "match_ratio_test": "0.7",
+    "tracker_type": "DES_BF",
+    "deterministic": "True"
+  }
+}

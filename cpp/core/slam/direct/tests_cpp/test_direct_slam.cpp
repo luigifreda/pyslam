@@ -36,6 +36,8 @@
 #include "camera/camera_models.h"
 #include "slam/direct/photometric/direct_aligner.h"
 #include "slam/direct/photometric/depth_filter.h"
+#include "slam/direct/core/depth_measurement.h"
+#include "slam/direct/core/image_utils.h"
 #include "slam/direct/geometry/ray_geometry.h"
 #include "slam/direct/photometric/planar_patch.h"
 #include "slam/direct/semi_direct/semi_direct_pose_tracker.h"
@@ -203,7 +205,7 @@ void test_photometric_jacobian_matches_pinhole_and_finite_difference() {
     }
 }
 
-// Lifting a raw pixel at sensor z must reproject to that pixel, and invalid inputs are rejected.
+// Lifting a raw pixel at a tracking depth must reproject to that pixel, and invalid inputs are rejected.
 void test_lift_reference_point_and_warp_rejections() {
     KannalaBrandt4Camera fisheye = make_fisheye(320, 240, 180.0, 180.0, 160.0, 120.0);
     PinholeCamera pinhole = make_camera(320, 240, 200.0, 210.0, 150.0, 120.0);
@@ -213,7 +215,7 @@ void test_lift_reference_point_and_warp_rejections() {
             for (const double depth : {0.6, 2.5, 40.0}) {
                 Vec3d X;
                 require(lift_reference_point(*camera, pixel, depth, X), "lift rejected a valid pixel");
-                require(std::abs(X.z() - depth) < 1e-9, "lift did not keep camera-frame z");
+                require(std::abs(tracking_depth(*camera, X) - depth) < 1e-9, "lift did not keep the tracking depth");
                 Vec2d uv;
                 Eigen::Matrix<double, 2, 6> J;
                 require(photometric_warp_jacobian(*camera, X, 1.0, uv, J), "lifted point did not warp");
@@ -230,10 +232,12 @@ void test_lift_reference_point_and_warp_rejections() {
         const Vec3d front(0.1, -0.2, 2.0);
         require(!photometric_warp_jacobian(*camera, front, 0.0, uv, J), "warp accepted a zero scale");
         require(!photometric_warp_jacobian(*camera, front, -0.5, uv, J), "warp accepted a negative scale");
-        require(!photometric_warp_jacobian(*camera, Vec3d(0.1, 0.2, -2.0), 1.0, uv, J),
-                "warp accepted a point behind the camera");
-        require(!photometric_warp_jacobian(*camera, Vec3d(0.1, 0.2, 0.0), 1.0, uv, J),
-                "warp accepted a point on the camera plane");
+        // Only a model that sees rays past 90 degrees can warp a point beside or behind the camera.
+        const bool sees_behind = !camera->requires_positive_depth();
+        require(photometric_warp_jacobian(*camera, Vec3d(0.1, 0.2, -2.0), 1.0, uv, J) == sees_behind,
+                "warp visibility behind the camera does not follow the camera model");
+        require(photometric_warp_jacobian(*camera, Vec3d(0.1, 0.2, 0.0), 1.0, uv, J) == sees_behind,
+                "warp visibility on the camera plane does not follow the camera model");
         require(!photometric_warp_jacobian(*camera, Vec3d(std::numeric_limits<double>::quiet_NaN(), 0.0, 2.0),
                                            1.0, uv, J),
                 "warp accepted a non-finite point");
@@ -299,8 +303,11 @@ void check_kannala_brandt_direct_alignment(const Eigen::Isometry3d &expected, co
     std::vector<double> depths;
     for (int y = 28; y < 92; y += 6) {
         for (int x = 28; x < 132; x += 6) {
+            Vec3d bearing;
+            require(camera.unproject_bearing(Vec2d(x, y), bearing, nullptr), "fisheye unprojection failed");
             pixels.emplace_back(x, y);
-            depths.push_back(depth);
+            // Point of the plane on this ray. The aligner takes its range on a wide-angle model.
+            depths.push_back(tracking_depth(camera, bearing * (depth / bearing.z())));
         }
     }
     DirectSlamParams params;
@@ -907,7 +914,14 @@ void test_stereo_frontend_loss_and_reset() {
         require((slam.pose().Tcw() - pose).norm() < 1e-12, "tracking loss integrated phantom motion");
         require(slam.map().trajectory().size() == size, "tracking loss added an unmeasured pose");
     }
-    slam.track(shifted(6), shifted(-4), cv::Mat(), 7, 0.7);
+    // The left image alone supports a pose, but the right one puts the scene at 2 m instead of 4 m.
+    const size_t keyframes = slam.map().keyframes().size();
+    slam.track(shifted(6), shifted(-14), cv::Mat(), 7, 0.7);
+    require(slam.status() == DirectTrackingStatus::Lost, "resumed at a pose that the stereo depth contradicts");
+    require((slam.pose().Tcw() - pose).norm() < 1e-12 && slam.map().trajectory().size() == size &&
+                slam.map().keyframes().size() == keyframes,
+            "a refused recovery changed the map");
+    slam.track(shifted(6), shifted(-4), cv::Mat(), 8, 0.8);
     require(slam.status() != DirectTrackingStatus::Lost, "did not recover against last accepted image");
     require(std::abs(slam.pose().tcw().x() - 0.12) < 0.03, "recovery changed the world origin");
     slam.reset();
@@ -990,6 +1004,11 @@ void test_relocalize_restarts_tracking_after_loss() {
     expect_invalid_sensor_input(cv::Mat());
     expect_invalid_sensor_input(cv::Mat(10, 10, CV_8U, cv::Scalar(0)));
 
+    require(!slam.relocalize(shifted(6), shifted(-14), cv::Mat(), 4, 0.4, Tcw.matrix(), pixels, points_w, ids),
+            "relocalization accepted a pose that the stereo depth contradicts");
+    require(slam.map().landmarks().size() == known && slam.map().keyframes().size() == keyframes &&
+                slam.map().trajectory().size() == poses && slam.status() == DirectTrackingStatus::Lost,
+            "a relocalization refused by the depth check changed the map or tracker state");
     require(slam.relocalize(shifted(6), shifted(-4), cv::Mat(), 4, 0.4, Tcw.matrix(), pixels, points_w, ids),
             "relocalization with enough matches failed");
     require(slam.status() != DirectTrackingStatus::Lost, "relocalization did not restart tracking");
@@ -2335,6 +2354,419 @@ void test_monocular_two_view_initializer() {
 
 } // namespace
 
+// ---------------------------------------------------------------------------------------------
+// Raw-pixel camera models, including rays past 90 degrees.
+
+// cam0/cam1 of settings/TUM_VI.yaml. The corners of the image see about 115 degrees off-axis.
+std::shared_ptr<KannalaBrandt4Camera> tum_vi_left() {
+    return std::make_shared<KannalaBrandt4Camera>(512, 512, 190.97847715128717, 190.9733070521226, 254.93170605935475,
+                                                  256.8974428996504, 0.0034823894022493434, 0.0007150348452162257,
+                                                  -0.0020532361418706202, 0.00020293673591811182);
+}
+std::shared_ptr<KannalaBrandt4Camera> tum_vi_right() {
+    return std::make_shared<KannalaBrandt4Camera>(512, 512, 190.44236969414825, 190.4344384721956, 252.59949716835982,
+                                                  254.91723064636983, 0.0034003170790442797, 0.001766278153469831,
+                                                  -0.00266312569781606, 0.0003299517423931039);
+}
+
+void set_image_bounds(Camera &camera) {
+    camera.u_min = camera.v_min = 0.0;
+    camera.u_max = camera.width;
+    camera.v_max = camera.height;
+    camera.set_intrinsic_matrices();
+}
+
+// Stereo rig with the TUM-VI baseline and relative rotation.
+CameraPtr make_rig(const CameraPtr &left, const CameraPtr &right) {
+    set_image_bounds(*left);
+    set_image_bounds(*right);
+    left->sensor_type = SensorType::STEREO;
+    left->right_camera = right;
+    Eigen::Isometry3d T_right_left = Eigen::Isometry3d::Identity();
+    T_right_left.linear() = Eigen::AngleAxisd(0.047, Vec3d::UnitX()).toRotationMatrix();
+    T_right_left.translation() = Vec3d(-0.101, -0.002, -0.001);
+    left->T_right_left = T_right_left.matrix();
+    return left;
+}
+CameraPtr tum_vi_rig() { return make_rig(tum_vi_left(), tum_vi_right()); }
+CameraPtr double_sphere_rig() {
+    const auto make = [] { return std::make_shared<DoubleSphereCamera>(512, 512, 150.0, 150.0, 256.0, 256.0, -0.2, 0.6); };
+    return make_rig(make(), make());
+}
+CameraPtr radtan8_rig() {
+    const auto make = [] {
+        return std::make_shared<PinholeRadtan8Camera>(640, 480, 517.306408, 516.469215, 318.643040, 255.313989, 0.262383,
+                                                      -0.953104, -0.005358, 0.002628, 1.163314, 0.0, 0.0, 0.0);
+    };
+    return make_rig(make(), make());
+}
+
+// Smooth random 3D texture: trilinear interpolation of a hashed lattice with the given cell size.
+double solid_texture(const Vec3d &X, double cell) {
+    const Vec3d p = X / cell;
+    const Vec3d base(std::floor(p.x()), std::floor(p.y()), std::floor(p.z()));
+    const Vec3d f = p - base;
+    double value = 0.0;
+    for (int corner = 0; corner < 8; ++corner) {
+        const int dx = corner & 1, dy = (corner >> 1) & 1, dz = (corner >> 2) & 1;
+        uint32_t h = static_cast<uint32_t>(static_cast<int>(base.x()) + dx) * 73856093u ^
+                     static_cast<uint32_t>(static_cast<int>(base.y()) + dy) * 19349663u ^
+                     static_cast<uint32_t>(static_cast<int>(base.z()) + dz) * 83492791u;
+        h = (h ^ (h >> 13)) * 1274126177u;
+        h ^= h >> 16;
+        value += (dx ? f.x() : 1.0 - f.x()) * (dy ? f.y() : 1.0 - f.y()) * (dz ? f.z() : 1.0 - f.z()) * (h & 255u);
+    }
+    return value;
+}
+
+// View, from Tcw, of the inside of a textured sphere centered at the world origin. It surrounds the
+// camera, so every ray hits it, also behind the camera plane.
+cv::Mat render_sphere(const Camera &camera, double radius, double cell, const Eigen::Isometry3d &Tcw) {
+    cv::Mat image(camera.height, camera.width, CV_8U, cv::Scalar(0));
+    const Eigen::Isometry3d Twc = Tcw.inverse();
+    const Vec3d origin = Twc.translation();
+    for (int y = 0; y < image.rows; ++y) {
+        for (int x = 0; x < image.cols; ++x) {
+            Vec3d bearing;
+            if (!camera.unproject_bearing(Vec2d(x, y), bearing, nullptr) || !bearing.allFinite()) continue;
+            const Vec3d ray = Twc.linear() * bearing.normalized();
+            const double b = origin.dot(ray);
+            const double range = -b + std::sqrt(b * b - origin.squaredNorm() + radius * radius);
+            image.at<uchar>(y, x) = static_cast<uchar>(std::lround(solid_texture(origin + range * ray, cell)));
+        }
+    }
+    return image;
+}
+
+// A pixel past 90 degrees has a usable range, reprojects to itself and has a correct warp Jacobian.
+void test_wide_angle_tracking_depth() {
+    const CameraPtr camera = tum_vi_rig();
+    const Vec2d rim(25.0, 25.0);
+    Vec3d X;
+    require(lift_reference_point(*camera, rim, 3.0, X), "lift rejected a pixel past 90 degrees");
+    require(X.z() < -0.4 && std::abs(X.norm() - 3.0) < 1e-9, "lift of a rim pixel is not at the requested range");
+    require(std::abs(tracking_depth(*camera, X) - 3.0) < 1e-9, "wide-angle tracking depth is not the range");
+    require(metric_point_ok(*camera, DirectSlamParams(), X), "metric gate rejected a visible point behind the plane");
+    Vec3d unused;
+    require(!lift_pixel_depth(*camera, rim, 3.0, unused), "a sensor z was lifted on a ray behind the camera plane");
+    Vec2d uv;
+    Eigen::Matrix<double, 2, 6> J, scratch;
+    require(photometric_warp_jacobian(*camera, X, 1.0, uv, J), "warp rejected a visible point behind the plane");
+    require((uv - rim).norm() < 1e-6, "rim point does not reproject to its pixel");
+    for (int k = 0; k < 6; ++k) {
+        Vec6d step = Vec6d::Zero();
+        step[k] = 1e-6;
+        Eigen::Isometry3d moved = Eigen::Isometry3d::Identity();
+        left_multiply_translation_rotation(moved, step);
+        Vec2d uv_step;
+        require(photometric_warp_jacobian(*camera, moved * X, 1.0, uv_step, scratch), "perturbed rim point did not warp");
+        require(((uv_step - uv) / 1e-6 - J.col(k)).norm() < 1e-2, "rim warp Jacobian failed the finite difference");
+    }
+    // Models that only see forward keep camera-frame z.
+    const CameraPtr radtan = radtan8_rig();
+    require(std::abs(tracking_depth(*radtan, Vec3d(1.0, 2.0, 3.0)) - 3.0) < 1e-12, "radtan8 tracking depth is not z");
+    require(!has_tracking_depth(*radtan, Vec3d(1.0, 2.0, -3.0)), "radtan8 accepted a point behind the camera");
+    require(lift_reference_point(*radtan, Vec2d(30.0, 40.0), 2.0, X) && std::abs(X.z() - 2.0) < 1e-9,
+            "radtan8 lift does not keep z");
+}
+
+// Corners without a landmark start the right-image search at a projected ray, not at the left pixel.
+void test_initial_right_pixels() {
+    const DirectSlamParams params;
+    const CameraPtr camera = tum_vi_rig();
+    const std::vector<Vec2d> pixels = {{256.0, 256.0}, {120.0, 300.0}, {400.0, 150.0}, {30.0, 30.0}};
+    const std::vector<Vec2d> predicted = initial_right_pixels(*camera, params, pixels);
+    double left_error = 0.0, predicted_error = 0.0;
+    for (size_t i = 0; i < pixels.size(); ++i) {
+        for (const double range : {2.0, 5.0, 40.0}) {
+            Vec3d X;
+            require(lift_reference_point(*camera, pixels[i], range, X), "rig pixel did not lift");
+            const Vec2d truth = predict_right_pixel(*camera, X, pixels[i]);
+            left_error += (pixels[i] - truth).norm();
+            predicted_error += (predicted[i] - truth).norm();
+        }
+    }
+    require(predicted_error < 0.4 * left_error, "predicted right pixels are not closer than the left pixels");
+    auto rectified = make_camera(320, 240, 200, 200, 160, 120);
+    rectified.sensor_type = SensorType::STEREO;
+    rectified.bf = 40.0;
+    const std::vector<Vec2d> one = {{100.0, 80.0}};
+    require(initial_right_pixels(rectified, params, one)[0] == one[0], "a rectified pair must start at the left pixel");
+}
+
+// Every mode initializes and tracks on each raw-pixel stereo rig, with the right metric motion.
+// Wide-angle rigs must create and keep landmarks behind the camera plane.
+void test_raw_pixel_rigs_track() {
+    const double radius = 3.0;
+    struct Rig { const char *name; CameraPtr camera; double cell; bool wide; };
+    const Rig rigs[] = {{"tum_vi", tum_vi_rig(), 0.09, true}, {"double_sphere", double_sphere_rig(), 0.11, true},
+                        {"radtan8", radtan8_rig(), 0.04, false}};
+    for (const Rig &rig : rigs) {
+        Eigen::Isometry3d T_right_left;
+        T_right_left.matrix() = rig.camera->T_right_left;
+        std::vector<Eigen::Isometry3d> poses;
+        std::vector<cv::Mat> left, right;
+        for (int i = 0; i < 5; ++i) {
+            Eigen::Isometry3d Tcw = Eigen::Isometry3d::Identity();
+            Tcw.linear() = Eigen::AngleAxisd(0.008 * i, Vec3d(0.2, 1.0, 0.1).normalized()).toRotationMatrix();
+            Tcw.translation() = Vec3d(0.02, -0.005, 0.015) * i;
+            poses.push_back(Tcw);
+            left.push_back(render_sphere(*rig.camera, radius, rig.cell, Tcw));
+            right.push_back(render_sphere(*rig.camera->right_camera, radius, rig.cell, T_right_left * Tcw));
+        }
+        for (const char *mode : {"klt", "hybrid", "semi_direct"}) {
+            const std::string label = std::string(rig.name) + " " + mode;
+            ConfigDict config;
+            config["mode"] = mode;
+            config["num_features"] = 400;
+            config["grid_cols"] = 10;
+            config["grid_rows"] = 10;
+            config["max_keyframe_interval"] = 2;
+            DirectSlam slam(rig.camera, config);
+            for (int i = 0; i < 5; ++i) {
+                slam.track(left[i], right[i], cv::Mat(), i, 0.05 * i);
+                require(slam.status() == DirectTrackingStatus::Good, label + " lost tracking");
+                int behind = 0;
+                for (const LivePoint &point : slam.live_points()) {
+                    behind += (slam.pose().Tcw().topRows<3>() * point.position_w.homogeneous()).z() < 0.0;
+                }
+                require((behind > 3) == rig.wide, label + " has the wrong number of landmarks behind the camera plane");
+            }
+            const Eigen::Isometry3d error(slam.pose().Tcw() * poses.back().inverse().matrix());
+            std::cout << label << " translation error " << error.translation().norm() << " inliers "
+                      << slam.last_inliers() << std::endl;
+            require(error.translation().norm() < 0.01 && Eigen::AngleAxisd(error.linear()).angle() < 0.004,
+                    label + " recovered the wrong motion");
+            std::vector<double> range_errors;
+            for (const LivePoint &point : slam.live_points())
+                range_errors.push_back(std::abs(point.position_w.norm() - radius));
+            std::nth_element(range_errors.begin(), range_errors.begin() + range_errors.size() / 2, range_errors.end());
+            require(range_errors[range_errors.size() / 2] < 0.1, label + " landmarks are not on the sphere");
+            require(slam.last_ba().applied, label + " did not run local BA");
+        }
+    }
+}
+
+// Local BA uses observations behind the camera plane, from stereo and from monocular inverse-depth priors.
+void test_wide_angle_bundle_adjustment() {
+    for (const bool monocular : {false, true}) {
+        const CameraPtr camera = tum_vi_rig();
+        if (monocular) {
+            camera->sensor_type = SensorType::MONOCULAR;
+            camera->right_camera.reset();
+        }
+        // Only points at or behind the plane of every camera, so nothing else constrains the solve.
+        std::vector<Vec3d> truth;
+        for (int i = 0; i < 60; ++i) {
+            const double azimuth = 2.0 * 3.14159265358979323846 * i / 60.0, range = 2.0 + 0.3 * (i % 5);
+            const double angle = 1.60 + 0.03 * (i % 4);
+            const Vec3d X(range * std::sin(angle) * std::cos(azimuth), range * std::sin(angle) * std::sin(azimuth),
+                          range * std::cos(angle));
+            truth.push_back(X);
+        }
+        DirectMap map;
+        for (int j = 0; j < 60; ++j) {
+            DirectLandmark landmark;
+            landmark.position_w = truth[j] + Vec3d(0.02, -0.015, 0.03);
+            if (monocular) landmark.set_inverse_prior(1.0 / truth[j].norm(), 1e-6, 0);
+            map.landmarks_mutable()[j] = landmark;
+        }
+        Eigen::Isometry3d T_right_left = Eigen::Isometry3d::Identity();
+        if (!monocular) T_right_left.matrix() = camera->T_right_left;
+        for (int i = 0; i < 4; ++i) {
+            Eigen::Isometry3d pose = Eigen::Isometry3d::Identity();
+            pose.translation() = Vec3d(-0.08 * i, 0.03 * i, -0.01 * i);
+            Eigen::Isometry3d initial = pose;
+            if (i > 0) initial.translation() += Vec3d(0.015, -0.01, 0.01);
+            DirectKeyframe keyframe;
+            keyframe.id = keyframe.img_id = i;
+            keyframe.pose = CameraPose(initial);
+            for (int j = 0; j < 60; ++j) {
+                const Vec3d Xc = pose * truth[j];
+                require(Xc.z() < 0.0, "wide-angle BA scene has a point in front of a camera");
+                DirectPoint observation;
+                observation.id = j;
+                observation.uv = camera->project_point(Xc).first;
+                observation.position_c = initial * map.landmarks().at(j).position_w;
+                if (!monocular) {
+                    observation.uv_right = camera->right_camera->project_point(T_right_left * Xc).first;
+                    observation.has_right = true;
+                }
+                keyframe.points.push_back(observation);
+            }
+            map.add_keyframe(std::move(keyframe));
+            map.add_pose(i, 0.1 * i, initial);
+        }
+        DirectSlamParams params;
+        params.ba_iterations = 20;
+        const DirectBAResult result = optimize_direct_map(map, *camera, params);
+        const std::string label = monocular ? "monocular" : "stereo";
+        require(result.applied && result.outliers == 0, label + " BA rejected observations behind the camera plane");
+        require((map.keyframes().back().pose.tcw() - Vec3d(-0.24, 0.09, -0.03)).norm() < 2e-3,
+                label + " wide-angle BA recovered the wrong motion");
+        require((map.landmarks().at(0).position_w - truth[0]).norm() < 5e-3,
+                label + " wide-angle BA did not refine the landmark");
+    }
+}
+
+// Points far off-axis with sub-gate pixel noise. Raw-pixel RANSAC applies the same gate to all of
+// them, also past 90 degrees, and still rejects gross outliers.
+void test_raw_pixel_ransac() {
+    const CameraPtr camera = tum_vi_rig();
+    require(!DirectSlamParams().ransac_raw_pixels, "raw-pixel RANSAC must be off by default");
+    ConfigDict config;
+    config["ransac_raw_pixels"] = true;
+    const DirectSlamParams params = DirectSlamParams::from_config(config);
+    require(params.ransac_raw_pixels, "ransac_raw_pixels was not parsed");
+    Eigen::Isometry3d expected = Eigen::Isometry3d::Identity();
+    expected.linear() = Eigen::AngleAxisd(0.05, Vec3d(0.3, 1.0, -0.2).normalized()).toRotationMatrix();
+    expected.translation() = Vec3d(0.10, -0.04, 0.06);
+    cv::RNG rng(5);
+    std::vector<PoseObservation> observations;
+    std::vector<char> gross;
+    while (observations.size() < 150) {
+        const double angle = rng.uniform(1.0, 1.75), azimuth = rng.uniform(0.0, 6.283), range = rng.uniform(1.5, 8.0);
+        const Vec3d X = range * Vec3d(std::sin(angle) * std::cos(azimuth), std::sin(angle) * std::sin(azimuth), std::cos(angle));
+        Vec2d uv = camera->project_point(expected * X).first;
+        if (uv.x() < 20.0 || uv.y() < 20.0 || uv.x() > 492.0 || uv.y() > 492.0) continue;
+        uv += Vec2d(rng.uniform(-1.0, 1.0), rng.uniform(-1.0, 1.0));
+        gross.push_back(observations.size() % 3 == 0);
+        if (gross.back()) uv += Vec2d(rng.uniform(20.0, 60.0), rng.uniform(-60.0, -20.0));
+        observations.push_back({X, uv});
+    }
+    const auto result = estimate_pose_reprojection(*camera, observations, Eigen::Isometry3d::Identity(), params);
+    require((result.T_cur_ref.matrix() - expected.matrix()).norm() < 2e-2, "raw-pixel RANSAC recovered the wrong pose");
+    for (size_t i = 0; i < observations.size(); ++i)
+        require(static_cast<bool>(result.inlier_mask[i]) != static_cast<bool>(gross[i]),
+                "raw-pixel RANSAC misclassified an observation");
+    const auto repeat = estimate_pose_reprojection(*camera, observations, Eigen::Isometry3d::Identity(), params);
+    require(repeat.T_cur_ref.matrix() == result.T_cur_ref.matrix(), "raw-pixel RANSAC is not deterministic");
+}
+
+// The sensor depths confirm the right pose and contradict a wrong one; monocular input cannot tell.
+void test_depth_confirms_pose() {
+    auto camera = std::make_shared<PinholeCamera>(make_camera(320, 240, 200, 200, 160, 120));
+    camera->sensor_type = SensorType::RGBD;
+    const DirectSlamParams params;
+    const cv::Mat gray(240, 320, CV_8U, cv::Scalar(90)), none;
+    cv::Mat depth(240, 320, CV_32F, cv::Scalar(4.0));
+    std::vector<LivePoint> points;
+    for (int i = 0; i < 24; ++i) {
+        const Vec2d uv(40.0 + 40.0 * (i % 6), 40.0 + 40.0 * (i / 6));
+        points.push_back(make_live_point(i, uv, Vec3d((uv.x() - 160.0) / 50.0, (uv.y() - 120.0) / 50.0, 4.0)));
+    }
+    const Eigen::Isometry3d right = Eigen::Isometry3d::Identity();
+    Eigen::Isometry3d wrong = right;
+    wrong.translation().z() = 1.0;
+    const auto confirms = [&](const Eigen::Isometry3d &Tcw) {
+        return depth_confirms_pose(*camera, params, gray, none, depth, Tcw, points);
+    };
+    require(confirms(right), "the depth check refused a correct pose");
+    require(!confirms(wrong), "the depth check accepted a pose 1 m away");
+    depth(cv::Rect(0, 0, 320, 60)).setTo(8.0); // A quarter of the points is occluded or has moved.
+    require(confirms(right), "the depth check must tolerate a quarter of the points disagreeing");
+    depth(cv::Rect(0, 0, 320, 100)).setTo(8.0);
+    require(!confirms(right), "the depth check accepted a pose that half of the points contradict");
+    depth.setTo(0.0);
+    require(!confirms(right), "the depth check passed without any measurement");
+    camera->sensor_type = SensorType::MONOCULAR;
+    require(confirms(wrong), "monocular input has no depth check");
+}
+
+void test_pyramid_level_limits() {
+    for (const char *key : {"num_pyramid_levels", "lk_max_level"}) {
+        for (const int value : {kMaxPyramidLevels + 1, 100}) {
+            ConfigDict config;
+            config[key] = value;
+            bool rejected = false;
+            try { DirectSlamParams::from_config(config); }
+            catch (const std::invalid_argument &) { rejected = true; }
+            require(rejected, std::string(key) + " accepted an excessive value");
+        }
+        ConfigDict config;
+        config[key] = kMaxPyramidLevels - 1;
+        DirectSlamParams::from_config(config);
+    }
+}
+
+// Auto-exposure steps: without compensation LK loses every track in one frame.
+void test_brightness_compensation() {
+    const CameraPtr camera = tum_vi_rig();
+    Eigen::Isometry3d T_right_left;
+    T_right_left.matrix() = camera->T_right_left;
+    // The exposure of frames 2 and 4 is 3x that of the others: one step up, one down, one up.
+    const double exposure[] = {0.3, 0.3, 0.9, 0.3, 0.9};
+    std::vector<Eigen::Isometry3d> poses;
+    std::vector<cv::Mat> left, right;
+    for (int i = 0; i < 5; ++i) {
+        Eigen::Isometry3d Tcw = Eigen::Isometry3d::Identity();
+        Tcw.linear() = Eigen::AngleAxisd(0.008 * i, Vec3d(0.2, 1.0, 0.1).normalized()).toRotationMatrix();
+        Tcw.translation() = Vec3d(0.02, -0.005, 0.015) * i;
+        poses.push_back(Tcw);
+        cv::Mat image;
+        render_sphere(*camera, 3.0, 0.09, Tcw).convertTo(image, CV_8U, exposure[i]);
+        left.push_back(image.clone());
+        render_sphere(*camera->right_camera, 3.0, 0.09, T_right_left * Tcw).convertTo(image, CV_8U, exposure[i]);
+        right.push_back(image.clone());
+    }
+    const DirectSlamParams on;
+    require(on.brightness_compensation, "brightness compensation must be on by default");
+    DirectSlamParams off;
+    off.brightness_compensation = false;
+    require(std::abs(brightness_gain(left[1], left[2]) - 3.0) < 0.15, "brightness_gain missed a 3x step");
+    require(std::abs(brightness_gain(left[2], left[3]) - 1.0 / 3.0) < 0.02, "brightness_gain missed a 1/3 step");
+    require(match_brightness(left[0], left[1], on).data == left[0].data, "equal exposures must not change the image");
+    require(match_brightness(left[1], left[2], off).data == left[1].data, "compensation ran while disabled");
+    const cv::Mat black = cv::Mat::zeros(64, 64, CV_8UC1), white(64, 64, CV_8UC1, cv::Scalar(255));
+    require(brightness_gain(black, white) == 1.0, "a gain needs usable gray levels");
+    for (const char *mode : {"klt", "hybrid", "semi_direct"}) {
+        for (const bool compensate : {false, true}) {
+            ConfigDict config;
+            config["mode"] = mode;
+            config["num_features"] = 400;
+            config["grid_cols"] = 10;
+            config["grid_rows"] = 10;
+            config["brightness_compensation"] = compensate;
+            DirectSlam slam(camera, config);
+            bool lost = false;
+            for (int i = 0; i < 5; ++i) {
+                slam.track(left[i], right[i], cv::Mat(), i, 0.05 * i);
+                lost |= slam.status() == DirectTrackingStatus::Lost;
+            }
+            const std::string label = std::string("exposure steps, ") + mode;
+            if (!compensate) {
+                require(lost, label + ": the steps are too easy to test the compensation");
+                continue;
+            }
+            require(!lost, label + ": lost tracking");
+            const Eigen::Isometry3d error(slam.pose().Tcw() * poses.back().inverse().matrix());
+            std::cout << label << " translation error " << error.translation().norm() << " inliers "
+                      << slam.last_inliers() << std::endl;
+            require(error.translation().norm() < 0.01 && Eigen::AngleAxisd(error.linear()).angle() < 0.004,
+                    label + ": wrong motion");
+        }
+    }
+    // 6% per frame adds up to 26% since the keyframe, but no two consecutive frames have a step. The
+    // keyframe must then stay as it is: over longer gaps changed content looks like a brightness change.
+    Eigen::Matrix4d ramp_pose[2];
+    for (const bool compensate : {false, true}) {
+        ConfigDict config;
+        config["mode"] = "semi_direct";
+        config["brightness_compensation"] = compensate;
+        DirectSlam slam(camera, config);
+        for (int i = 0; i < 5; ++i) {
+            cv::Mat l, r;
+            const double gain = 0.6 * std::pow(1.06, i);
+            render_sphere(*camera, 3.0, 0.09, poses[i]).convertTo(l, CV_8U, gain);
+            render_sphere(*camera->right_camera, 3.0, 0.09, T_right_left * poses[i]).convertTo(r, CV_8U, gain);
+            slam.track(l, r, cv::Mat(), i, 0.05 * i);
+        }
+        require(slam.status() != DirectTrackingStatus::Lost, "brightness ramp: lost tracking");
+        ramp_pose[compensate] = slam.pose().Tcw();
+    }
+    require(ramp_pose[0] == ramp_pose[1], "a slow brightness ramp must not trigger the compensation");
+}
+
 int main(int argc, char **argv) {
     try {
         if (argc > 1 && std::string(argv[1]) == "--grid-only") {
@@ -2353,6 +2785,8 @@ int main(int argc, char **argv) {
         test_apply_keyframe_poses();
         test_apply_keyframe_poses_with_scale();
         test_direct_map_observer_index();
+        test_wide_angle_tracking_depth();
+        test_wide_angle_bundle_adjustment();
         if (argc > 1 && std::string(argv[1]) == "--backend-only") {
             std::cout << "direct backend tests passed" << std::endl;
             return 0;
@@ -2387,6 +2821,12 @@ int main(int argc, char **argv) {
         test_keyframe_motion_triggers();
         test_monocular_two_view_initializer();
         test_semi_direct_stereo_and_monocular();
+        test_initial_right_pixels();
+        test_raw_pixel_ransac();
+        test_pyramid_level_limits();
+        test_raw_pixel_rigs_track();
+        test_brightness_compensation();
+        test_depth_confirms_pose();
     } catch (const std::exception &error) {
         std::cerr << "test_direct_slam failed: " << error.what() << std::endl;
         return 1;

@@ -54,6 +54,26 @@ struct ImagePyramid {
 };
 ImagePyramid build_pyramid(const cv::Mat &image, const DirectSlamParams &params);
 
+// Global brightness ratio current / reference of two views of the same scene, such as an
+// auto-exposure or gain step. Median ratio of matching histogram quantiles, skipping the nearly
+// black and the saturated ones. Returns 1 when too few quantiles are usable.
+double brightness_gain(const cv::Mat &reference, const cv::Mat &current);
+
+// brightness_gain() of two consecutive frames, or 1 when params.brightness_compensation is off or the
+// change is below kMinBrightnessRatio. Frames further apart also differ in content, which looks like
+// a brightness change; chain the steps in between instead.
+constexpr double kMinBrightnessRatio = 1.15;
+bool is_brightness_step(double gain);
+double brightness_step(const cv::Mat &previous, const cv::Mat &current, const DirectSlamParams &params);
+
+// The reference image with the gray-level histogram of the current one. Unlike one gain it also
+// follows a gamma curve or a contrast-equalized input.
+cv::Mat match_histogram(const cv::Mat &reference, const cv::Mat &current);
+
+// The previous frame at the brightness of the current one. LK, the patch aligners and their absolute
+// intensity gates all assume equal brightness. Returns the frame itself when there is no step.
+cv::Mat match_brightness(const cv::Mat &previous, const cv::Mat &current, const DirectSlamParams &params);
+
 // True when uv lies in [border, cols - border) x [border, rows - border). NaN is outside.
 inline bool inside_border(const Vec2d &uv, const cv::Size &size, int border) {
     return uv.x() >= border && uv.y() >= border && uv.x() < size.width - border && uv.y() < size.height - border;

@@ -419,30 +419,37 @@ Measured on an RTX A3000 12 GB laptop GPU (`desk` example, 48 frames at 504x378;
 
 | Mode | Time per frame | Peak VRAM | Trajectory vs offline |
 |---|---|---|---|
-| offline, 16 calls | 302 ms | 1.96 GB | reference |
-| incremental session, groups of 8, 8 calls | 427 ms | 1.98 GB | 0.3% of radius |
-| streaming session, L8 | 473 ms | 1.13 GB | see the streaming note above |
-| streaming session, S4 | 184 ms | 0.89 GB | see the streaming note above |
+| offline, 16 calls | 302 ms | 1.96 GiB | reference |
+| incremental session, groups of 8, 8 calls | 427 ms | 1.98 GiB | 0.3% of radius |
+| streaming session, L8 | 473 ms | 1.13 GiB | see the streaming note above |
+| streaming session, S4 | 184 ms | 0.89 GiB | see the streaming note above |
 
 **TUM RGB-D `fr1_desk`** (full sequence: 20.4 s, 9.4 m of fast hand-held motion with motion blur; images at 640x480, resized by each model). Camera poses only, scored against ground truth with an ATE RMSE after a Sim(3) alignment of the camera centres. "Online" uses the pose of each frame when it was first answered. Measured on an RTX A3000 12 GB laptop GPU, one process per method. Timings include preprocessing and postprocessing (point clouds) and are indicative.
 
-| Input | Method | ATE RMSE (max) | Online ATE | Mean rot. error | Time per frame | Peak VRAM |
-|---|---|---|---|---|---|---|
-| 15 Hz, 307 frames | SOLV3R streaming L8 | 2.5 cm (6.2) | 2.6 cm | 1.60° | 1303 ms | 1.93 GB |
-| 15 Hz, 307 frames | SOLV3R streaming S4 | 3.1 cm (8.2) | 4.2 cm | 1.47° | 643 ms | 1.59 GB |
-| 15 Hz, 307 frames | VGGT + `BufferedSession`, 4 anchors, window 8 | 79.5 cm (fails) | 81.3 cm | 50.6° | 10.1 s | 7.07 GB |
-| 5 Hz, 103 frames | SOLV3R offline, 16 calls | 1.8 cm (4.7) | - | 1.13° | 772 ms | 3.62 GB |
-| 5 Hz, 103 frames | SOLV3R incremental session, groups of 8 | 1.8 cm (4.6) | - | 1.11° | 2050 ms | 3.64 GB |
-| 5 Hz, 103 frames | SOLV3R streaming L8 | 3.0 cm (7.1) | 3.1 cm | 2.06° | 953 ms | 1.25 GB |
-| 5 Hz, 103 frames | SOLV3R streaming S4 | 6.0 cm (21.5) | 9.0 cm | 2.06° | 420 ms | 1.05 GB |
-| 5 Hz, 103 frames | VGGT offline | out of memory | - | - | - | - |
-| 5 Hz, 103 frames | VGGT + `BufferedSession`, 4 anchors, window 8 | 80.7 cm (fails) | 81.7 cm | 38.8° | 8.6 s | 6.86 GB |
-| 5 Hz, 103 frames | VGGT + `BufferedSession`, 1 anchor, window 11 (default) | 8.5 cm (78.4), median 2.6 cm | 5.7 cm | 2.38° | 7.9 s | 6.86 GB |
+| Input | Method | ATE RMSE (max) | Online ATE | Mean rot. error | Time per frame | Peak allocated | Peak process |
+|---|---|---|---|---|---|---|---|
+| 15 Hz, 307 frames | SOLV3R offline; incremental session | out of memory | - | - | - | - | - |
+| 15 Hz, 307 frames | SOLV3R streaming L8 | 2.5 cm (6.2) | 2.6 cm | 1.60° | 1573 ms | 1.93 GiB | 7.02 GiB |
+| 15 Hz, 307 frames | SOLV3R streaming L8, `memory_stride=5` | 2.0 cm (5.5) | 2.1 cm | 1.34° | 1843 ms | 4.05 GiB | 10.28 GiB |
+| 15 Hz, 307 frames | SOLV3R streaming S4 | 3.1 cm (8.2) | 4.2 cm | 1.47° | 530 ms | 1.59 GiB | 4.55 GiB |
+| 15 Hz, 307 frames | VGGT bf16 offline | out of memory | - | - | - | - | - |
+| 15 Hz, 307 frames | VGGT bf16 + `BufferedSession`, 4 anchors, window 8 | 79.8 cm (fails) | 81.6 cm | 52.2° | 9.7 s | 4.71 GiB | 8.22 GiB |
+| 15 Hz, 307 frames | VGGT bf16 + `BufferedSession`, 1 anchor, window 11 (default) | 63.1 cm (fails) | 65.0 cm | 11.2° | 8.3 s | 4.71 GiB | 8.22 GiB |
+| 5 Hz, 103 frames | SOLV3R offline, 16 calls | 1.8 cm (4.7) | - | 1.13° | 824 ms | 3.62 GiB | 6.30 GiB |
+| 5 Hz, 103 frames | SOLV3R incremental session, groups of 8 | 1.8 cm (4.6) | - | 1.11° | 2174 ms | 4.18 GiB | 10.15 GiB |
+| 5 Hz, 103 frames | SOLV3R streaming L8 | 3.0 cm (7.1) | 3.1 cm | 2.06° | 1138 ms | 1.25 GiB | 3.07 GiB |
+| 5 Hz, 103 frames | SOLV3R streaming L8, `memory_stride=2` | 2.2 cm (5.5) | 2.5 cm | 1.33° | 2220 ms | 3.31 GiB | 9.99 GiB |
+| 5 Hz, 103 frames | SOLV3R streaming S4 | 6.0 cm (21.5) | 9.0 cm | 2.06° | 423 ms | 1.05 GiB | 2.07 GiB |
+| 5 Hz, 103 frames | VGGT bf16 offline | 2.0 cm (5.8) | - | 1.46° | 2.6 s | 7.80 GiB | 9.61 GiB |
+| 5 Hz, 103 frames | VGGT bf16 + `BufferedSession`, 4 anchors, window 8 | 81.0 cm (fails) | 82.1 cm | 40.9° | 10.7 s | 4.71 GiB | 8.22 GiB |
+| 5 Hz, 103 frames | VGGT bf16 + `BufferedSession`, 1 anchor, window 11 (default) | 8.8 cm (80.4), median 2.7 cm | 5.7 cm | 2.41° | 10.3 s | 4.71 GiB | 8.22 GiB |
+
+"Mean rot. error" is the mean absolute rotation error of the frames, after the rotation of the Sim(3) alignment. "Peak allocated" is the memory allocated by PyTorch; "Peak process" is the memory of the whole process (NVML), which includes what PyTorch reserves but does not use. VGGT ran with `precision="bf16"`.
 
 Observations:
-- SOLV3R's native streaming keeps the error flat over the whole sequence: the L8 ATE is 2.1 cm after 50 frames and 2.5 cm after 307 frames. On sparser input, streaming loses accuracy (S4 at 5 Hz), while offline and incremental reach 1.8 cm. Offline and incremental on all 307 frames run out of memory on 12 GB: the solve attends globally over all views.
-- The generic `BufferedSession` with 4 anchors breaks 6.7 s into the sequence, at the fastest motion. The first frames, which are in every run, no longer overlap the window, so VGGT returns a wrong solve, and every later run is aligned to it. With 1 anchor (now the default), the trajectory holds, at a median error of 2.6 cm. One frame is off by 78 cm, because the session keeps a wrong estimate once it leaves the window (there is no outlier rejection). `BufferedSession` is a fallback for models without a native session, not a SLAM front-end: it re-runs a full reconstruction for each new view.
-- For this benchmark, VGGT's aggregator was cast to bf16 (`SceneFromViewsVggt` keeps fp32 weights). With fp32 weights (4.7 GB), only about 6 frames fit on this GPU. The pose difference between the bf16 and fp32 runs is about 1 mm on 4 frames. Offline VGGT on 103 frames still runs out of memory.
+- SOLV3R's native streaming keeps the error flat over the whole sequence: at 15 Hz, the L8 ATE is 2.1 cm after 50 frames and 2.5 cm after 307 frames. On sparser input, streaming loses accuracy (S4 at 5 Hz), while offline and incremental reach 1.8 cm. Offline and incremental on all 307 frames run out of memory on 12 GB: the solve attends globally over all views.
+- `memory_stride` sets which past frames L8 keeps: every 16th by default, as in the SOLV3R paper. SOLV3R's own streaming example uses `min(16, ceil(N / 64))` for `N` frames, the values 5 and 2 above. This is usually more accurate, and needs two to three times the allocated memory. Neither setting prevents a lost track on very sparse views: on 64 views spread over `fr3_long_office_household`, 2 of 5 view sets fail with both (ATE above 1.6 m), and SOLV3R's own code gives the same result.
+- The generic `BufferedSession` with 4 anchors breaks 6.6 s into the sequence at both rates, at the fastest rotation, probably because the first frames, which are in every run, no longer overlap the window. VGGT then returns a wrong solve, and every later run is aligned to it. With 1 anchor (the default), the session passes this point. At 5 Hz the median error is 2.7 cm, with one frame off by 80 cm, because the session keeps a wrong estimate once it leaves the window (there is no outlier rejection). At 15 Hz it drifts and breaks after about 8.6 s; the window of 11 frames then spans only 0.7 s. Use it with sparse views such as keyframes. `BufferedSession` is a fallback for models without a native session, not a SLAM front-end: it re-runs a full reconstruction for each new view.
 
 ---
 

@@ -152,6 +152,11 @@ class DirectLoopGate:
             if self._is_idle:
                 self.stopped = True
 
+    def wait_stopped(self, timeout=None):
+        """Same contract as LocalMapping.wait_stopped(): tracking is parked once idle."""
+        self.wait_idle(timeout=timeout)
+        return True
+
     def queue_size(self):
         return 0
 
@@ -506,7 +511,7 @@ class DirectLoopClosing:
             self._direct_observations[keyframe.id] = self._capture_observations(index)
             self.loop_closing.add_keyframe(keyframe, image, feature_extraction=extraction)
 
-    def relocalize(self, image, image_right, depth, img_id, timestamp):
+    def relocalize(self, image, image_right, depth, img_id, timestamp, tracked_images=None):
         """Recover a lost direct tracker with the relocalizer main_slam.py uses.
 
         Called on the tracking thread inside the gate, after a LOST frame. The current image
@@ -515,6 +520,9 @@ class DirectLoopClosing:
         matches restart DirectSlam at the recovered pose. A match on the descriptor point of a
         direct landmark re-acquires that landmark; one on a triangulated descriptor point becomes
         a new landmark. Returns True when DirectSlam restarted.
+
+        tracked_images is the (left, right) pair given to DirectSlam.track, when it differs from
+        the images used for descriptors: the restarted tracker compares the next frame with it.
         """
         if self.loop_closing is None or not self._prepared_keyframes:
             return False
@@ -548,8 +556,9 @@ class DirectLoopClosing:
                 points_w.append(np.asarray(point.pt(), dtype=np.float64).reshape(3))
                 landmark_ids.append(int(landmark_of_point.get(point.id, -1)))
             tcw = np.asarray(frame.Tcw(), dtype=np.float64)
+        tracked, tracked_right = tracked_images or (image, image_right)
         restarted = self.direct_slam.relocalize(
-            image, image_right, depth, int(img_id), float(timestamp), tcw,
+            tracked, tracked_right, depth, int(img_id), float(timestamp), tcw,
             np.asarray(pixels, dtype=np.float64).reshape(-1, 2),
             np.asarray(points_w, dtype=np.float64).reshape(-1, 3), landmark_ids)
         (Printer.green if restarted else Printer.yellow)(

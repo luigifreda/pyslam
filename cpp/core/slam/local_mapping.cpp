@@ -207,7 +207,9 @@ bool LocalMapping::is_stop_requested() {
 
 bool LocalMapping::stop_if_requested() {
     std::lock_guard<std::mutex> lock(stop_mutex_);
-    if (stop_requested && !do_not_stop) {
+    // Tracking inserts a keyframe while do_not_stop is set, so a keyframe pushed after step()
+    // saw an empty queue is still caught here: never acknowledge a stop with queued keyframes.
+    if (stop_requested && !do_not_stop && queue_size() == 0) {
         stopped = true;
         return true;
     }
@@ -217,6 +219,27 @@ bool LocalMapping::stop_if_requested() {
 bool LocalMapping::is_stopped() {
     std::lock_guard<std::mutex> lock(stop_mutex_);
     return stopped;
+}
+
+bool LocalMapping::wait_stopped(std::optional<double> timeout) {
+    PythonGilRelease release_gil;
+    const auto start = std::chrono::steady_clock::now();
+    while (is_running && !is_stopped()) {
+        {
+            std::lock_guard<std::mutex> lock(reset_mutex_);
+            if (reset_requested) {
+                return false;
+            }
+        }
+        if (timeout) {
+            const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
+            if (elapsed.count() >= *timeout) {
+                return false;
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return true;
 }
 
 bool LocalMapping::set_do_not_stop(bool value) {
@@ -238,12 +261,14 @@ void LocalMapping::release() {
         stopped = false;
         do_not_stop = false;
     }
-    std::deque<LocalMappingKeyframeItem> discarded;
-    {
-        std::lock_guard<std::mutex> lock(queue_mutex_);
-        discarded.swap(queue_);
+    // Do not discard queued keyframes: tracking adds a keyframe to the map before queuing it, so
+    // a discarded one would stay in the map without observations or covisibility links. (ORB-SLAM
+    // can discard them because it adds keyframes to the map in local mapping.) After a proper
+    // stop the queue is empty anyway; wake the worker in case it is not.
+    queue_condition_.notify_all();
+    if (queue_size() == 0) {
+        set_idle(true);
     }
-    set_idle(true);
 }
 
 void LocalMapping::request_reset() {

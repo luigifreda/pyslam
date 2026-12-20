@@ -65,6 +65,10 @@ class LocalMapping {
     bool is_stop_requested();
     bool stop_if_requested();
     bool is_stopped();
+    // Block until the worker has acknowledged a stop request: queue drained, current keyframe
+    // done, no keyframe being inserted. Returns false on timeout. Returns at once if the worker
+    // thread is not running (single-thread mode).
+    bool wait_stopped(std::optional<double> timeout);
     bool set_do_not_stop(bool value);
     void release();
     void request_reset();

@@ -50,6 +50,7 @@ from pyslam.dense.volumetric_integrator_base import (
     VolumetricIntegrationPointCloud,
     VolumetricIntegratorBase,
 )
+from pyslam.dense.tsdf_volume import TsdfVolume
 
 
 kVerbose = True
@@ -101,10 +102,9 @@ class VolumetricIntegratorTsdf(VolumetricIntegratorBase):
             else Parameters.kVolumetricIntegrationTsdfDepthTruncOutdoor
         )
 
-        self.volume = o3d.pipelines.integration.ScalableTSDFVolume(
+        self.volume = TsdfVolume(
             voxel_length=Parameters.kVolumetricIntegrationVoxelLength,
             sdf_trunc=Parameters.kVolumetricIntegrationTSdfTrunc,
-            color_type=o3d.pipelines.integration.TSDFVolumeColorType.RGB8,
         )
 
         # Get appropriate camera intrinsics (rectified if depth rectification is enabled)

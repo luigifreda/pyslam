@@ -34,6 +34,10 @@ enum class DirectTrackingMode { Klt = 0, Hybrid = 1, SemiDirect = 2 };
 // gftt: one global Shi-Tomasi extraction. grid_fast: FAST in a regular cell grid.
 enum class CornerDetector { Gftt = 0, GridFast = 1 };
 
+// Upper bound on both pyramid depths. At a scale of 0.5 an image is down to one pixel well before
+// this, so a larger value is a configuration mistake.
+constexpr int kMaxPyramidLevels = 16;
+
 // Parameters for both frontends. A ConfigDict may be the DIRECT_SLAM block
 // itself, or a camera settings dict that contains that block.
 struct DirectSlamParams {
@@ -78,6 +82,7 @@ struct DirectSlamParams {
     // LK search-window side length, in pixels at each pyramid level (left/right and temporal).
     int lk_patch_size = 11;
     // Highest zero-based LK pyramid level; 3 means levels 0 through 3.
+    // Below kMaxPyramidLevels.
     int lk_max_level = 3;
 
     // Direct: sparse photometric alignment (photometric/direct_aligner), used by hybrid mode.
@@ -88,6 +93,7 @@ struct DirectSlamParams {
     // Pose/photometric Gauss-Newton stop threshold for the SE3 update norm (mixed m/rad).
     double eps_convergence = 1e-3;
     // Number of photometric pyramid levels, including the full-resolution image.
+    // At most kMaxPyramidLevels.
     int num_pyramid_levels = 4;
     // Photometric image/intrinsic scale between adjacent levels (0 < value < 1).
     double pyramid_scale = 0.5;
@@ -120,6 +126,10 @@ struct DirectSlamParams {
     // sqrt(seed_min_depth * seed_max_depth).
     double init_min_disparity = 20.0;
 
+    // Before comparing two images over time, match the gray levels of the older one to the current one
+    // when the global brightness changed by more than 15% (auto-exposure). Smaller changes are ignored.
+    bool brightness_compensation = true;
+
     // Tracking status and keyframe insertion.
     // TRACKING_GOOD requires strictly more geometric/accepted inliers than this count.
     int num_features_tracking = 50;
@@ -135,6 +145,9 @@ struct DirectSlamParams {
     int pose_inner_iterations = 10;
     // Squared pixel-error gate for pose/BA reprojection; its square root is the Huber cutoff.
     double chi2_threshold = 5.991;
+    // Raw-pixel camera models only: score the PnP RANSAC in image pixels, so the gate does not tighten
+    // away from the optical axis. False gates on the normalized plane with sqrt(chi2_threshold) / fx.
+    bool ransac_raw_pixels = false;
     // Native-rig triangulation reprojection tolerance (px); rectified stereo uses a fixed 2 px y gate.
     double stereo_max_error = 2.5;
 

@@ -57,6 +57,12 @@ def main():
         help="Distorted monocular/RGBD pinhole: remap the images to an undistorted pinhole first "
         "(remap, default) or track the raw images with the pinhole_radtan8 model (model)",
     )
+    parser.add_argument(
+        "--clahe",
+        action="store_true",
+        help="Enhance the local contrast of the tracked images (CLAHE); loop closing keeps the originals. "
+        "No effect if the dataset loader already does it, as for TUM-VI",
+    )
     args = parser.parse_args()
     if args.max_frames < 0:
         parser.error("max-frames must be nonnegative")
@@ -111,6 +117,7 @@ def main():
     if args.distortion == "model":
         camera = distortion_model_camera(camera, config, dataset.sensor_type)
     undistorter = ImageUndistorter.for_camera(camera, dataset.sensor_type)
+    contrast = ContrastEnhancer.for_dataset(dataset) if args.clahe else None
     if args.no_local_ba:
         settings["DIRECT_SLAM.local_ba"] = False
         if "DIRECT_SLAM" in settings:
@@ -190,17 +197,23 @@ def main():
                 break
             right = dataset.getImageColorRight(img_id) if dataset.sensor_type == SensorType.STEREO else None
             depth = dataset.getDepth(img_id)
+            # Only tracking sees the enhanced images: loop closing finds fewer loops on them.
+            # CLAHE runs on the raw image, before undistortion, as in the TUM-VI loader.
+            tracked = (contrast.image(image), contrast.image(right)) if contrast else None
             if undistorter:
                 image, depth = undistorter.image(image), undistorter.depth(depth)
+                if tracked:
+                    tracked = (undistorter.image(tracked[0]), tracked[1])
+            tracked = tracked or (image, right)
             timestamp = dataset.getTimestamp()
             # Native tracking includes any keyframe-triggered BA before returning its pose.
             if loop_closing and not loop_closing.acquire_tracking():
                 break
             try:
-                slam.track(image, right, depth, img_id, timestamp)
+                slam.track(*tracked, depth, img_id, timestamp)
                 if loop_closing and slam.status_name() == "LOST":
                     # As in main_slam.py: relocalize on the loop-closing keyframes.
-                    loop_closing.relocalize(image, right, depth, img_id, timestamp)
+                    loop_closing.relocalize(image, right, depth, img_id, timestamp, tracked_images=tracked)
                 if loop_closing:
                     loop_closing.note_tracked_frame(image, right, depth, img_id, timestamp)
                 snapshot = (display.capture(slam, image, img_id, timestamp, loop_closing)
@@ -271,6 +284,33 @@ def distortion_model_camera(camera, config, sensor_type):
     Printer.yellow("Direct SLAM: tracking the raw images with the pinhole_radtan8 distortion model")
     config.cam_settings["Camera.type"] = "pinhole_radtan8"
     return camera_from_config(config)
+
+
+class ContrastEnhancer:
+    """CLAHE on the tracked images (--clahe), with the same parameters as the TUM-VI loader."""
+
+    kClipLimit = 3.0
+    kTiles = (8, 8)
+
+    def __init__(self):
+        self.clahe = cv2.createCLAHE(self.kClipLimit, self.kTiles)
+
+    @staticmethod
+    def for_dataset(dataset):
+        """An enhancer, or None when the dataset loader already applies CLAHE."""
+        if getattr(dataset, "clahe", None) is not None:
+            Printer.yellow("Direct SLAM: --clahe has no effect, the dataset loader already applies CLAHE")
+            return None
+        Printer.yellow("Direct SLAM: applying CLAHE to the tracked images")
+        return ContrastEnhancer()
+
+    def image(self, image):
+        """The enhanced gray image; tracking uses intensities only."""
+        if image is None:
+            return None
+        if image.ndim == 3:
+            image = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)  # Same conversion as DirectSlam.
+        return self.clahe.apply(image)
 
 
 class ImageUndistorter:

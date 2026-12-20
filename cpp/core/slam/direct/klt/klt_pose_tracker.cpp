@@ -20,6 +20,7 @@
 #include "slam/direct/klt/klt_pose_tracker.h"
 
 #include "slam/direct/core/depth_measurement.h"
+#include "slam/direct/geometry/ray_geometry.h"
 #include "slam/direct/geometry/reprojection_pose.h"
 #include "slam/direct/lk/lk_tracker.h"
 
@@ -40,7 +41,7 @@ TrackingResult KltPoseTracker::track(const TrackingInput &input) {
     for (const LivePoint &point : points) {
         const Vec3d Xc = T_pred_w * point.position_w;
         Vec2d predicted = point.uv;
-        if (Xc.z() > kMinTrackingDepth) {
+        if (has_tracking_depth(*camera_, Xc, kMinTrackingDepth)) {
             const auto projection = camera_->project_point(Xc);
             if (std::isfinite(projection.first.x()) && std::isfinite(projection.first.y())) {
                 predicted = projection.first;

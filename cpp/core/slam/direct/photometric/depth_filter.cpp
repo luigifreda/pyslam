@@ -51,9 +51,8 @@ class ReferencePatch {
   public:
     ReferencePatch(const Camera &camera, const cv::Mat &img_ref, const Vec2d &pixel_ref, int half) {
         const int side = 2 * half + 1;
-        bearings_.reserve(static_cast<size_t>(side * side));
+        unit_depth_points_.reserve(static_cast<size_t>(side * side));
         ref_values_.reserve(static_cast<size_t>(side * side));
-        constexpr double kMinBearingZ = 1e-4; // Same gate as lift_reference_point().
         for (int py = -half; py <= half; ++py) {
             for (int px = -half; px <= half; ++px) {
                 const Vec2d ref_px = pixel_ref + Vec2d(px, py);
@@ -61,12 +60,12 @@ class ReferencePatch {
                     ref_px.y() >= img_ref.rows - 2) {
                     return; // Leaves the patch invalid: every sample would fail.
                 }
-                Vec3d bearing;
-                if (!camera.unproject_bearing(ref_px, bearing, nullptr) || !bearing.allFinite() ||
-                    !(bearing.z() > kMinBearingZ)) {
+                // The point at unit tracking depth. Scaling it by a depth lifts the pixel.
+                Vec3d unit_depth;
+                if (!lift_reference_point(camera, ref_px, 1.0, unit_depth)) {
                     return;
                 }
-                bearings_.push_back(bearing);
+                unit_depth_points_.push_back(unit_depth);
                 ref_values_.push_back(
                     sample_gray(img_ref, static_cast<float>(ref_px.x()), static_cast<float>(ref_px.y())));
             }
@@ -82,20 +81,18 @@ class ReferencePatch {
     bool valid() const { return valid_; }
 
     // Project every pixel of the constant-depth patch and score it against the reference window.
-    // Same arithmetic, in the same order, as lifting each pixel with lift_reference_point().
     bool zero_mean_ssd(const Camera &camera, const Eigen::Isometry3d &T_cur_ref, const cv::Mat &img_cur,
                        double depth, double &score) {
         if (!valid_ || !(depth > 0.0) || !std::isfinite(depth)) {
             return false;
         }
-        for (size_t i = 0; i < bearings_.size(); ++i) {
-            const Vec3d &bearing = bearings_[i];
-            const Vec3d point_ref = bearing * (depth / bearing.z());
+        for (size_t i = 0; i < unit_depth_points_.size(); ++i) {
+            const Vec3d point_ref = unit_depth_points_[i] * depth;
             if (!point_ref.allFinite()) {
                 return false;
             }
             const Vec3d point_cur = T_cur_ref * point_ref;
-            if (!(point_cur.z() > 1e-8)) {
+            if (!has_tracking_depth(camera, point_cur, 1e-8)) {
                 return false;
             }
             const Vec2d cur_px = camera.project_point(point_cur).first;
@@ -120,7 +117,7 @@ class ReferencePatch {
     }
 
   private:
-    std::vector<Vec3d> bearings_;
+    std::vector<Vec3d> unit_depth_points_;
     std::vector<float> ref_values_;
     std::vector<float> cur_values_;
     double ref_mean_ = 0.0;
@@ -135,7 +132,7 @@ constexpr int kVisibleRangeBisections = 30;
 constexpr int kMaxSamplesPerImageSide = 2;
 
 // Narrow [low, high] (inverse depths on the reference ray through pixel_ref) to the part
-// that projects in front of the current camera and inside its image, with room for the
+// that the current camera sees inside its image, with room for the
 // patch. The projection moves monotonically along the epipolar line, so this part is one
 // interval. Without clipping, a near bound almost on the current image plane projects
 // thousands of pixels away. The search then samples one patch per pixel of that segment,
@@ -149,7 +146,7 @@ bool clip_to_visible_range(const Camera &camera, const Eigen::Isometry3d &T_cur_
             return false;
         }
         const Vec3d point_cur = T_cur_ref * point_ref;
-        if (!(point_cur.z() > 1e-8)) {
+        if (!has_tracking_depth(camera, point_cur, 1e-8)) {
             return false;
         }
         const Vec2d px = camera.project_point(point_cur).first;
@@ -389,11 +386,11 @@ EpipolarMatch match_seed_on_epipolar_line(const Camera &camera, const DirectSlam
     Vec3d matched_ref = Vec3d::Zero();
     Vec3d bearing = Vec3d::Zero();
     if (lift_reference_point(camera, pixel_ref, depth, matched_ref) &&
-        camera.unproject_bearing(pixel_ref, bearing, nullptr) && bearing.z() > 1e-8) {
+        camera.unproject_bearing(pixel_ref, bearing, nullptr) && has_tracking_depth(camera, bearing, 1e-8)) {
         const Vec3d far_cur = T_cur_ref.linear() * bearing;
         const Vec2d matched_px = camera.project_point(T_cur_ref * matched_ref).first;
-        const Vec2d far_px = far_cur.z() > 1e-8 ? camera.project_point(far_cur).first : Vec2d::Zero();
-        if (matched_px.allFinite() && far_px.allFinite() && far_cur.z() > 1e-8) {
+        const Vec2d far_px = has_tracking_depth(camera, far_cur, 1e-8) ? camera.project_point(far_cur).first : Vec2d::Zero();
+        if (matched_px.allFinite() && far_px.allFinite() && has_tracking_depth(camera, far_cur, 1e-8)) {
             match.parallax_px = (matched_px - far_px).norm();
         }
     }
@@ -407,7 +404,7 @@ double parallax_to_infinity(const Camera &camera, const Eigen::Isometry3d &T_cur
     Vec3d bearing = Vec3d::Zero();
     if (!camera.unproject_bearing(pixel_ref, bearing, nullptr)) return 0.0;
     const Vec3d far_cur = T_cur_ref.linear() * bearing;
-    if (!(far_cur.z() > 1e-8)) return 0.0;
+    if (!has_tracking_depth(camera, far_cur, 1e-8)) return 0.0;
     const Vec2d far_px = camera.project_point(far_cur).first;
     return far_px.allFinite() ? (pixel_cur - far_px).norm() : 0.0;
 }
@@ -437,7 +434,7 @@ EpipolarMatch measure_seed_from_track(const Camera &camera, const DirectSlamPara
     if (!triangulate_midpoint(f_ref, f_cur, T_cur_ref.linear(), T_cur_ref.translation(), X_ref)) {
         return match;
     }
-    const double depth = X_ref.z();
+    const double depth = tracking_depth(camera, X_ref);
     if (depth > params.seed_max_depth) {
         match.searched = false; // Beyond the far end of the prior: no evidence either way.
         return match;

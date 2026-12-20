@@ -86,6 +86,7 @@ if TYPE_CHECKING:
 kVerbose = True
 kTimerVerbose = False  # set this to True if you want to print timings
 kPrintTrackebackDetails = True
+kMaxWaitLocalMappingStopSeconds = 30
 
 kUseCv2ForDrawing = platform.system() != "Darwin"  # under mac we can't use cv2 imshow here
 
@@ -325,7 +326,7 @@ class LoopGeometryChecker:
                     # matches21: where kf1.points(matches21[i]) is matched to i-th map point in kf2 if matches21[i]>=0    (from 2 to 1)
                     # -1 marks "no match"; index 0 is a valid kf2 point.
                     LoopClosing.print(
-                        f"LoopGeometryChecker: guided matching (ProjectionMatcher.search_by_sim3) - found map point matches ({current_keyframe.id},{kf.id}): {np.sum(matches12!=-1)}, starting from {len(idxs1)}"
+                        f"LoopGeometryChecker: guided matching (ProjectionMatcher.search_by_sim3) - found map point matches ({current_keyframe.id},{kf.id}): {np.sum(np.asarray(matches12) != -1)}, starting from {len(idxs1)}"
                     )
 
                     assert len(matches12) == n1
@@ -530,8 +531,15 @@ class LoopCorrector:
             # Avoid new keyframes are inserted while correcting the loop
             self.local_mapping.request_stop()
 
-            # wait till local mapping is idle
-            self.local_mapping.wait_idle(print=print)
+            # Wait until local mapping acknowledges the stop: queue drained and the current
+            # keyframe done. Idle alone is not enough: it is also set between two queued
+            # keyframes, and local mapping would then process the next one during the correction.
+            for _ in range(kMaxWaitLocalMappingStopSeconds):
+                if self.local_mapping.wait_stopped(timeout=1.0):
+                    break
+                LoopClosing.print("LoopCorrector: waiting for local mapping to stop...")
+            else:
+                Printer.orange("LoopCorrector: WARNING: local mapping did not stop, correcting anyway")
 
             # ensure current keyframe is updated
             current_keyframe.update_connections()

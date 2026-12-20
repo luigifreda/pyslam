@@ -65,7 +65,8 @@ namespace pyslam {
 BundleAdjustmentResult OptimizerG2o::bundle_adjustment(
     const std::vector<KeyFramePtr> &keyframes, const std::vector<MapPointPtr> &points,
     std::optional<int> local_window_size, bool fixed_points, int rounds, int loop_kf_id,
-    bool use_robust_kernel, bool *abort_flag, bool fill_result_dict, bool verbose) {
+    bool use_robust_kernel, bool *abort_flag, bool fill_result_dict, bool verbose,
+    bool is_global_ba) {
 
     BundleAdjustmentResult result;
 
@@ -79,6 +80,11 @@ BundleAdjustmentResult OptimizerG2o::bundle_adjustment(
         local_frames = keyframes;
     }
 
+    // Robust rounds, outlier removal, then final rounds on the inliers. Local BA drops the robust
+    // kernel in the final rounds. Global BA keeps it: right after a loop correction many
+    // observations near the loop are still inconsistent, the removal can leave a keyframe with a
+    // handful of edges, and non-robust rounds then move it to an arbitrary pose. Such keyframes
+    // are also left out of the updates below (kGBAMinKeyframeInlierObservations).
     int robust_rounds = use_robust_kernel ? rounds / 2 : 0;
     int final_rounds = rounds - robust_rounds;
 
@@ -241,6 +247,10 @@ BundleAdjustmentResult OptimizerG2o::bundle_adjustment(
         // when the abort flag stops it before its first iteration, or those of a rejected Levenberg
         // step. Recompute them before reading any chi2.
         optimizer.computeActiveErrors();
+    }
+
+    // Outlier removal
+    if (robust_rounds > 0) {
 
         // Check inliers and remove outliers
         for (auto &edge_pair : graph_edges_mono) {
@@ -250,7 +260,9 @@ BundleAdjustmentResult OptimizerG2o::bundle_adjustment(
                 edge->setLevel(1);
                 num_bad_edges++;
             }
-            edge->setRobustKernel(nullptr);
+            if (!is_global_ba) {
+                edge->setRobustKernel(nullptr);
+            }
         }
 
         for (auto &edge_pair : graph_edges_stereo) {
@@ -260,7 +272,9 @@ BundleAdjustmentResult OptimizerG2o::bundle_adjustment(
                 edge->setLevel(1);
                 num_bad_edges++;
             }
-            edge->setRobustKernel(nullptr);
+            if (!is_global_ba) {
+                edge->setRobustKernel(nullptr);
+            }
         }
     }
 
@@ -277,9 +291,48 @@ BundleAdjustmentResult OptimizerG2o::bundle_adjustment(
     }
 
     // Final optimization
-    optimizer.initializeOptimization();
-    optimizer.optimize(final_rounds);
-    optimizer.computeActiveErrors();
+    if (final_rounds > 0) {
+        optimizer.initializeOptimization();
+        optimizer.optimize(final_rounds);
+        optimizer.computeActiveErrors();
+    }
+
+    // An aborted global BA stopped part way: its estimates are neither the input map nor an
+    // optimum, so publish nothing.
+    if (is_global_ba && abort_flag && *abort_flag) {
+        result.mean_squared_error = -1.0;
+        if (fill_result_dict) {
+            result.keyframe_updates = {};
+            result.point_updates = {};
+        }
+        if (verbose) {
+            MSG_WARN("bundle_adjustment: aborting due to abort_flag");
+        }
+        return result;
+    }
+
+    // Global BA: count the inlier observations of each keyframe. A non-fixed keyframe below
+    // kGBAMinKeyframeInlierObservations is under-constrained and its estimate is not trusted.
+    std::unordered_map<const g2o::OptimizableGraph::Vertex *, int> kf_num_inliers;
+    if (is_global_ba) {
+        for (auto &edge_pair : graph_edges_mono) {
+            auto *edge = edge_pair.first;
+            if (edge->level() == 0 && edge->chi2() <= Parameters::kChi2Mono &&
+                edge->isDepthPositive()) {
+                kf_num_inliers[static_cast<const g2o::OptimizableGraph::Vertex *>(
+                    edge->vertex(1))]++;
+            }
+        }
+        for (auto &edge_pair : graph_edges_stereo) {
+            auto *edge = edge_pair.first;
+            if (edge->level() == 0 && edge->chi2() <= Parameters::kChi2Stereo &&
+                edge->isDepthPositive()) {
+                kf_num_inliers[static_cast<const g2o::OptimizableGraph::Vertex *>(
+                    edge->vertex(1))]++;
+            }
+        }
+    }
+    int num_untrusted_keyframes = 0;
 
     // Store updates
     if (fill_result_dict) {
@@ -289,6 +342,20 @@ BundleAdjustmentResult OptimizerG2o::bundle_adjustment(
     for (auto &kf_pair : graph_keyframes) {
         auto &kf = kf_pair.first;
         auto *vertex = kf_pair.second;
+        if (is_global_ba && !vertex->fixed()) {
+            const auto it = kf_num_inliers.find(vertex);
+            const int num_inliers = it == kf_num_inliers.end() ? 0 : it->second;
+            if (num_inliers < Parameters::kGBAMinKeyframeInlierObservations) {
+                // No update: the GBA correction propagates its parent's correction to it.
+                num_untrusted_keyframes++;
+                if (verbose) {
+                    std::cout << "bundle_adjustment: keyframe " << kf->id << " has only "
+                              << num_inliers << " inlier observations, pose not updated"
+                              << std::endl;
+                }
+                continue;
+            }
+        }
         g2o::SE3Quat est = vertex->estimate();
         Eigen::Matrix3d R = est.rotation().matrix();
         Eigen::Vector3d t = est.translation();
@@ -339,8 +406,9 @@ BundleAdjustmentResult OptimizerG2o::bundle_adjustment(
                   << ", initial_mean_squared_error: " << initial_mean_squared_error
                   << ", num_edges: " << num_edges << ", num_bad_edges: " << num_bad_edges
                   << " (perc: " << (num_bad_edges * 100.0 / std::max(num_edges, 1)) << "%)"
-                  << std::endl;
+                  << ", num_untrusted_keyframes: " << num_untrusted_keyframes << std::endl;
     }
+    result.num_untrusted_keyframes = num_untrusted_keyframes;
 
     return result;
 }
@@ -351,7 +419,8 @@ BundleAdjustmentResult OptimizerG2o::global_bundle_adjustment(
 
     const bool fixed_points = false;
     return bundle_adjustment(keyframes, points, std::nullopt, fixed_points, rounds, loop_kf_id,
-                             use_robust_kernel, abort_flag, fill_result_dict, verbose);
+                             use_robust_kernel, abort_flag, fill_result_dict, verbose,
+                             /*is_global_ba=*/true);
 }
 
 BundleAdjustmentResult

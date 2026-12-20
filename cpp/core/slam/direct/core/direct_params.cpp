@@ -141,8 +141,10 @@ DirectSlamParams DirectSlamParams::from_config(const ConfigDict &config, bool mo
     params.num_features_needed_for_keyframe =
         block.get("num_features_needed_for_keyframe", params.num_features_needed_for_keyframe);
     params.pose_iterations = block.get("pose_iterations", params.pose_iterations);
+    params.brightness_compensation = block.get("brightness_compensation", params.brightness_compensation);
     params.pose_inner_iterations = block.get("pose_inner_iterations", params.pose_inner_iterations);
     params.chi2_threshold = block.get("chi2_threshold", params.chi2_threshold);
+    params.ransac_raw_pixels = block.get("ransac_raw_pixels", params.ransac_raw_pixels);
     params.stereo_max_error = block.get("stereo_max_error", params.stereo_max_error);
 
     params.local_ba = block.get("local_ba", params.local_ba);
@@ -154,8 +156,8 @@ DirectSlamParams DirectSlamParams::from_config(const ConfigDict &config, bool mo
     // Reject invalid solver/image-window values before they reach Eigen or OpenCV.
     if (params.num_active_keyframes < 2 || params.ba_iterations < 1 ||
         params.max_keyframe_interval < 1 || !(params.ba_depth_sigma > 0.0) || params.num_features < 1 || params.half_patch_size < 0 || params.num_iterations < 1 ||
-        params.num_pyramid_levels < 1 || !(params.pyramid_scale > 0.0 && params.pyramid_scale < 1.0) ||
-        params.lk_patch_size < 3 || params.lk_max_level < 0 || params.border < 0 ||
+        params.num_pyramid_levels < 1 || params.num_pyramid_levels > kMaxPyramidLevels || !(params.pyramid_scale > 0.0 && params.pyramid_scale < 1.0) ||
+        params.lk_patch_size < 3 || params.lk_max_level < 0 || params.lk_max_level >= kMaxPyramidLevels || params.border < 0 ||
         !(params.gftt_quality > 0.0 && params.gftt_quality <= 1.0) ||
         !(params.gftt_min_distance >= 0.0) || params.gftt_block_size < 2 ||
         !(params.eps_convergence > 0.0) || !(params.intensity_inlier_threshold > 0.0) ||

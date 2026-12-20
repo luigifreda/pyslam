@@ -273,6 +273,15 @@ inline void bind_local_mapping(py::module &m) {
         .def("request_reset", &pyslam::LocalMapping::request_reset)
         .def("release", &pyslam::LocalMapping::release)
         .def("set_do_not_stop", &pyslam::LocalMapping::set_do_not_stop)
+        .def("wait_stopped",
+             [](pyslam::LocalMapping &self, py::object timeout) {
+                 std::optional<double> seconds;
+                 if (!timeout.is_none()) {
+                     seconds = timeout.cast<double>();
+                 }
+                 return self.wait_stopped(seconds);
+             },
+             py::arg("timeout") = py::none())
         .def("wait_idle",
              [](pyslam::LocalMapping &self, py::object, py::object timeout) {
                  std::optional<double> seconds;

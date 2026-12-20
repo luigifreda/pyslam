@@ -53,6 +53,10 @@ class Parameters {
     static constexpr int kMinNumOfCovisiblePointsForCreatingConnection = 15;
 
     static constexpr int kLargeBAWindowSize = 20;
+    // Global BA: a non-fixed keyframe needs at least this many inlier observations after the
+    // optimization for its pose to be trusted. Otherwise its update is dropped and the GBA
+    // correction carries it with its spanning-tree parent.
+    static constexpr int kGBAMinKeyframeInlierObservations = 15;
     static constexpr std::size_t kMaxLenFrameDeque = 20;
     static constexpr int kMaxNumOfKeyframesInLocalMap = 80;
     static constexpr int kNumBestCovisibilityKeyFrames = 10;

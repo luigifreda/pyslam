@@ -30,12 +30,23 @@ namespace pyslam {
 // Ray geometry on raw pixels, shared by depth measurement, the monocular initializer and the
 // photometric modules. Pure geometry: no image access, no tracking state.
 
-// Lift a raw pixel at camera-frame depth z. The pinhole bearing lies on z = 1.
-// False when the ray is not safely in front of the camera.
+// Depth convention of the tracking geometry. A camera that only sees points in front of it
+// (Camera::requires_positive_depth(): pinhole, rational pinhole) uses the camera-frame z.
+// Kannala-Brandt and double sphere also see rays past 90 degrees, where z is zero or negative:
+// there the depth is the range along the ray. Landmark gates, photometric reference depths,
+// inverse-depth seeds and monocular priors all follow this convention. Sensor depth images and
+// rectified disparity always store z: see lift_pixel_depth().
+double tracking_depth(const Camera &camera, const Vec3d &X);
+
+// Finite point whose tracking depth exceeds min_depth. This is only the depth half of the
+// visibility test: a wide-angle model can still reject a ray in project_with_jacobian().
+bool has_tracking_depth(const Camera &camera, const Vec3d &X, double min_depth = 0.0);
+
+// Lift a raw pixel at a tracking depth. False when the pixel has no usable ray.
 bool lift_reference_point(const Camera &camera, const Vec2d &pixel, double depth, Vec3d &X_ref);
 
-// SVO computeTau(): depth (camera z) uncertainty for a point at depth z on the reference ray
-// through pixel_ref, given the current camera, for an angular error px_error_angle.
+// SVO computeTau(): uncertainty of the tracking depth for a point at that depth on the reference
+// ray through pixel_ref, given the current camera, for an angular error px_error_angle.
 // Returns a negative value when the geometry is degenerate (no baseline, ray at infinity).
 double depth_uncertainty_one_pixel(const Camera &camera, const Eigen::Isometry3d &T_cur_ref,
                                    const Vec2d &pixel_ref, double depth, double px_error_angle);

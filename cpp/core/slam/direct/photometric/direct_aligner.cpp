@@ -181,7 +181,7 @@ std::vector<LiftedPoint> lift_points(const Camera &camera, const std::vector<Vec
 
 bool photometric_warp_jacobian(const Camera &camera, const Vec3d &X_cur, double scale, Vec2d &uv,
                                Eigen::Matrix<double, 2, 6> &J_pixel_xi) {
-    if (!(scale > 0.0) || !X_cur.allFinite() || !(X_cur.z() > 1e-8)) {
+    if (!(scale > 0.0) || !has_tracking_depth(camera, X_cur, 1e-8)) {
         return false;
     }
     Vec2d uv_full = Vec2d::Zero();

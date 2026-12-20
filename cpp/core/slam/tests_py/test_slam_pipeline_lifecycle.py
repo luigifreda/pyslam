@@ -169,6 +169,63 @@ class PipelineLifecycleTests(unittest.TestCase):
         # Single-thread callers do not have a worker that can acknowledge reset.
         mapper.request_reset()
 
+    def test_release_keeps_queued_keyframes(self):
+        # Tracking adds a keyframe to the map before queuing it: release() must not drop it,
+        # or it stays in the map without observations or covisibility links.
+        slam = self.make_slam(False)
+        self.initialize(slam)
+        mapper = slam.local_mapping
+        mapper.push_keyframe(slam.tracking.kf_ref)
+        mapper.request_stop()
+        mapper.release()
+        self.assertEqual(mapper.queue_size(), 1)
+        self.assertFalse(mapper.is_stopped())
+        mapper.step()
+        self.assertEqual(mapper.queue_size(), 0)
+
+    def test_no_stop_with_queued_keyframes(self):
+        # A stop must be acknowledged only once the queue is empty.
+        slam = self.make_slam(False)
+        self.initialize(slam)
+        mapper = slam.local_mapping
+        mapper.request_stop()
+        self.assertTrue(mapper.set_do_not_stop(True))
+        mapper.push_keyframe(slam.tracking.kf_ref)
+        mapper.set_do_not_stop(False)
+        mapper.step()  # processes the queued keyframe
+        self.assertFalse(mapper.is_stopped())
+        mapper.step()
+        self.assertTrue(mapper.is_stopped())
+        # once stopped, tracking cannot start inserting a keyframe
+        self.assertFalse(mapper.set_do_not_stop(True))
+        mapper.release()
+
+    def test_wait_stopped_single_thread_returns(self):
+        slam = self.make_slam(False)
+        self.assertTrue(slam.local_mapping.wait_stopped(timeout=1.0))
+
+    def test_wait_stopped_drains_queue_threaded(self):
+        # Loop closing and GBA correction rely on wait_stopped(): when it returns, no keyframe is
+        # queued or being processed. wait_idle() alone could return between two queued keyframes.
+        slam = self.make_slam(True)
+        self.initialize(slam)
+        mapper = slam.local_mapping
+        for _ in range(5):
+            mapper.push_keyframe(slam.tracking.kf_ref)
+        mapper.request_stop()
+        self.assertTrue(mapper.wait_stopped(timeout=30.0))
+        self.assertTrue(mapper.is_stopped())
+        self.assertEqual(mapper.queue_size(), 0)
+        self.assertTrue(mapper.is_idle())
+        self.assertFalse(mapper.set_do_not_stop(True))
+        mapper.release()
+        self.assertFalse(mapper.is_stopped())
+
+    def test_wait_stopped_times_out_without_stop_request(self):
+        slam = self.make_slam(True)
+        self.initialize(slam)
+        self.assertFalse(slam.local_mapping.wait_stopped(timeout=0.2))
+
     def test_threaded_tracking_snapshots_and_save_load(self):
         slam = self.make_slam(True)
         texture = self.initialize(slam)

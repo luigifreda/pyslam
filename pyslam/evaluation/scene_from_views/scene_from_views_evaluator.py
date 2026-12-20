@@ -135,7 +135,7 @@ class GpuMemoryMonitor:
             self._sample()
 
     def stop(self) -> dict:
-        """Stop sampling; the measurements in GB. If the process memory is not reported (some
+        """Stop sampling; the measurements in GiB (2**30 bytes). If the process memory is not reported (some
         drivers do not), it is estimated from the device memory over the start level."""
         self._stop.set()
         self._thread.join()
@@ -537,7 +537,8 @@ def run_job(job: dict) -> dict:
         if is_oom:
             record["gpu_oom_requested_gb"] = _oom_requested_gb(str(e))
         traceback.print_exc()
-    # the peaks, also of the failed jobs: those of an out-of-memory job are lower bounds
+    # the peaks, also of the failed jobs: those of an out-of-memory job are what it
+    # used before the allocation that failed, not the memory it needs
     if "torch" in sys.modules and sys.modules["torch"].cuda.is_available():
         torch = sys.modules["torch"]
         record["gpu_peak_memory_gb"] = torch.cuda.max_memory_allocated() / 1024**3

@@ -20,6 +20,7 @@
 #include "slam/direct/semi_direct/semi_direct_pose_tracker.h"
 
 #include "slam/direct/core/depth_measurement.h"
+#include "slam/direct/geometry/ray_geometry.h"
 #include "slam/direct/photometric/planar_patch.h"
 #include "slam/direct/features/corner_detection.h"
 #include "slam/direct/geometry/reprojection_pose.h"
@@ -30,6 +31,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 
 namespace pyslam {
 
@@ -42,6 +44,20 @@ void SemiDirectPoseTracker::reset() {
     seeds_.clear();
     prev_gray_.release();
     has_prev_pose_ = false;
+    brightness_ = 1.0;
+    keyframe_brightness_.clear();
+}
+
+void SemiDirectPoseTracker::set_previous_image(const cv::Mat &gray) {
+    brightness_ *= brightness_step(prev_gray_, gray, params_);
+    prev_gray_ = gray.clone();
+}
+
+cv::Mat SemiDirectPoseTracker::match_keyframe(const DirectKeyframe &keyframe, const cv::Mat &gray,
+                                              double brightness) const {
+    const auto found = keyframe_brightness_.find(keyframe.id);
+    if (found == keyframe_brightness_.end() || !is_brightness_step(brightness / found->second)) return keyframe.gray;
+    return match_histogram(keyframe.gray, gray);
 }
 
 TrackingResult SemiDirectPoseTracker::track(const TrackingInput &input) {
@@ -62,7 +78,7 @@ TrackingResult SemiDirectPoseTracker::track(const TrackingInput &input) {
     for (size_t i = 0; i < live_points.size(); ++i) {
         const LivePoint &point = live_points[i];
         const Vec3d X_ref = T_ref_w * point.position_w;
-        if (!(X_ref.z() > kMinTrackingDepth)) {
+        if (!has_tracking_depth(*camera_, X_ref, kMinTrackingDepth)) {
             continue;
         }
         // The patch must be read on the image it is paired with. A seed promoted after
@@ -77,7 +93,7 @@ TrackingResult SemiDirectPoseTracker::track(const TrackingInput &input) {
             pixel_ref = projected;
         }
         pixels.push_back(pixel_ref);
-        depths.push_back(X_ref.z());
+        depths.push_back(tracking_depth(*camera_, X_ref));
         world_points.push_back(point.position_w);
         live_index.push_back(i);
     }
@@ -89,7 +105,9 @@ TrackingResult SemiDirectPoseTracker::track(const TrackingInput &input) {
     // Both alignments run on the same two images: build each pyramid once.
     require_gray(reference->gray, "planar patch reference");
     require_gray(input.frame.gray, "planar patch current");
-    const ImagePyramid pyramid_ref = build_pyramid(reference->gray, params_);
+    const double brightness = brightness_ * brightness_step(prev_gray_, input.frame.gray, params_);
+    const ImagePyramid pyramid_ref =
+        build_pyramid(match_keyframe(*reference, input.frame.gray, brightness), params_);
     const ImagePyramid pyramid_cur = build_pyramid(input.frame.gray, params_);
     const PlanarPoseResult aligned =
         align_planar_patch_pose(*camera_, params_, pyramid_ref, pyramid_cur, pixels, depths, T_init);
@@ -128,7 +146,7 @@ TrackingResult SemiDirectPoseTracker::track(const TrackingInput &input) {
 AcceptOutcome SemiDirectPoseTracker::after_accept(const TrackingFrame &frame, const Eigen::Isometry3d &T_cur_w,
                                                   TrackerMapState &state) {
     update_depth_seeds(frame.gray, T_cur_w, state.map);
-    prev_gray_ = frame.gray.clone();
+    set_previous_image(frame.gray);
     prev_T_w_ = T_cur_w;
     has_prev_pose_ = true;
     promote_depth_seeds(T_cur_w, state);
@@ -137,7 +155,8 @@ AcceptOutcome SemiDirectPoseTracker::after_accept(const TrackingFrame &frame, co
 
 void SemiDirectPoseTracker::on_keyframe(const TrackingFrame &frame, int keyframe_id, TrackerMapState &state) {
     spawn_depth_seeds(frame, keyframe_id, state);
-    prev_gray_ = frame.gray.clone();
+    set_previous_image(frame.gray);
+    keyframe_brightness_[keyframe_id] = brightness_;
     const auto &keyframes = state.map.keyframes();
     if (keyframe_id >= 0 && static_cast<size_t>(keyframe_id) < keyframes.size()) {
         prev_T_w_ = keyframes[static_cast<size_t>(keyframe_id)].pose.isometry3d();
@@ -198,7 +217,7 @@ void SemiDirectPoseTracker::spawn_depth_seeds(const TrackingFrame &frame, int ke
         std::vector<double> z;
         z.reserve(live_points.size());
         for (const LivePoint &point : live_points) {
-            const double depth = (T_kf_w * point.position_w).z();
+            const double depth = tracking_depth(*camera_, T_kf_w * point.position_w);
             if (depth > kMinTrackingDepth && std::isfinite(depth)) {
                 z.push_back(depth);
             }
@@ -251,18 +270,22 @@ void SemiDirectPoseTracker::update_depth_seeds(const cv::Mat &gray, const Eigen:
                         continue;
                     }
                     Vec3d X_ref = Vec3d::Zero();
-                    if (!lift_pixel_depth(*camera_, seed.pixel, 1.0 / seed.belief.mu, X_ref)) continue;
+                    if (!lift_reference_point(*camera_, seed.pixel, 1.0 / seed.belief.mu, X_ref)) continue;
                     const Vec3d X_w = keyframes[static_cast<size_t>(seed.keyframe_id)].pose.isometry3d().inverse() * X_ref;
                     const Vec3d X_prev = prev_T_w_ * X_w;
                     const Vec3d X_cur = T_cur_w * X_w;
-                    if (!(X_prev.z() > kMinTrackingDepth) || !(X_cur.z() > kMinTrackingDepth)) continue;
+                    if (!has_tracking_depth(*camera_, X_prev, kMinTrackingDepth) ||
+                        !has_tracking_depth(*camera_, X_cur, kMinTrackingDepth)) {
+                        continue;
+                    }
                     const Vec2d uv_prev = camera_->project_point(X_prev).first;
                     const Vec2d uv_cur = camera_->project_point(X_cur).first;
                     const Vec2d shifted = tracked_prev[k] + (uv_cur - uv_prev);
                     if (shifted.allFinite()) guess[k] = shifted;
                 }
             }
-            const LkTrack lk = track_pyramidal_lk(prev_gray_, gray, tracked_prev, guess, params_);
+            const LkTrack lk = track_pyramidal_lk(match_brightness(prev_gray_, gray, params_), gray, tracked_prev,
+                                                  guess, params_);
             for (size_t k = 0; k < tracked_index.size(); ++k) {
                 DepthSeed &seed = seeds_[tracked_index[k]];
                 seed.tracked = lk.status[k] != 0;
@@ -274,6 +297,8 @@ void SemiDirectPoseTracker::update_depth_seeds(const cv::Mat &gray, const Eigen:
     std::vector<DepthSeed> kept;
     kept.reserve(seeds_.size());
     int searches = 0;
+    const double brightness = brightness_ * brightness_step(prev_gray_, gray, params_);
+    std::map<int, cv::Mat> matched_keyframes; // Keyframe images at the current brightness, made on demand.
     for (DepthSeed seed : seeds_) {
         const bool known_keyframe = seed.keyframe_id >= 0 && static_cast<size_t>(seed.keyframe_id) < keyframes.size();
         if (!known_keyframe) {
@@ -294,11 +319,15 @@ void SemiDirectPoseTracker::update_depth_seeds(const cv::Mat &gray, const Eigen:
                 kept.push_back(std::move(seed));
                 continue;
             }
-            match = match_seed_on_epipolar_line(*camera_, params_, keyframe.gray, gray, seed.pixel,
+            auto matched = matched_keyframes.find(seed.keyframe_id);
+            if (matched == matched_keyframes.end()) {
+                matched = matched_keyframes.emplace(seed.keyframe_id, match_keyframe(keyframe, gray, brightness)).first;
+            }
+            match = match_seed_on_epipolar_line(*camera_, params_, matched->second, gray, seed.pixel,
                                                 seed.belief.mu, seed.belief.sigma2, T_cur_ref);
             ++searches;
             Vec3d X_ref = Vec3d::Zero();
-            if (!match.matched || !lift_pixel_depth(*camera_, seed.pixel, match.depth, X_ref)) {
+            if (!match.matched || !lift_reference_point(*camera_, seed.pixel, match.depth, X_ref)) {
                 continue;
             }
             const Vec2d reacquired = camera_->project_point(T_cur_ref * X_ref).first;
@@ -328,7 +357,7 @@ int SemiDirectPoseTracker::promote_depth_seeds(const Eigen::Isometry3d &T_cur_w,
         }
         const double depth = 1.0 / seed.belief.mu;
         Vec3d X_ref = Vec3d::Zero();
-        if (!lift_pixel_depth(*camera_, seed.pixel, depth, X_ref) || !metric_point_ok(*camera_, params_, X_ref)) {
+        if (!lift_reference_point(*camera_, seed.pixel, depth, X_ref) || !metric_point_ok(*camera_, params_, X_ref)) {
             remaining.push_back(seed);
             continue;
         }
@@ -351,7 +380,7 @@ int SemiDirectPoseTracker::promote_depth_seeds(const Eigen::Isometry3d &T_cur_w,
         observation.id = live.id;
         observation.uv = seed.pixel;
         observation.position_c = X_ref;
-        observation.depth = X_ref.z();
+        observation.depth = tracking_depth(*camera_, X_ref);
         state.map.add_observation(seed.keyframe_id, std::move(observation));
         state.live_points.push_back(std::move(live));
         ++promoted;
@@ -372,6 +401,7 @@ void SemiDirectPoseTracker::release_idle_keyframe_images(DirectMap &map) {
         });
         if (!owns_seed) {
             keyframes[i].gray.release();
+            keyframe_brightness_.erase(id);
         }
     }
 }

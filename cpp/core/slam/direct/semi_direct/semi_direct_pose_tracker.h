@@ -22,6 +22,7 @@
 #include "slam/direct/photometric/depth_filter.h"
 #include "slam/direct/core/pose_tracker.h"
 
+#include <map>
 #include <vector>
 
 namespace pyslam {
@@ -59,6 +60,15 @@ class SemiDirectPoseTracker : public PoseTracker {
     void release_idle_keyframe_images(DirectMap &map);
 
     std::vector<DepthSeed> seeds_;
+    // Replace prev_gray_ and add its brightness step, if any, to brightness_.
+    void set_previous_image(const cv::Mat &gray);
+    // The keyframe image, histogram-matched to `gray` when the steps since that keyframe add up to a change.
+    cv::Mat match_keyframe(const DirectKeyframe &keyframe, const cv::Mat &gray, double brightness) const;
+
+    // Product of the frame-to-frame brightness steps up to prev_gray_, and its value at each keyframe
+    // that still has an image.
+    double brightness_ = 1.0;
+    std::map<int, double> keyframe_brightness_;
     cv::Mat prev_gray_; // Image in which tracked seeds' pixel_cur lie.
     Eigen::Isometry3d prev_T_w_ = Eigen::Isometry3d::Identity(); // Pose of prev_gray_ (Tcw).
     bool has_prev_pose_ = false;

@@ -69,6 +69,7 @@ inline std::pair<double, py::dict> bundle_adjustment_wrapper_g2o(
     if (fill_result_dict) {
         out_result_dict["keyframe_updates"] = std::move(result.keyframe_updates);
         out_result_dict["point_updates"] = std::move(result.point_updates);
+        out_result_dict["num_untrusted_keyframes"] = result.num_untrusted_keyframes;
     }
 
     return std::make_pair(result.mean_squared_error, out_result_dict);
@@ -100,6 +101,7 @@ inline std::pair<double, py::dict> global_bundle_adjustment_wrapper_g2o(
     if (fill_result_dict) {
         out_result_dict["keyframe_updates"] = std::move(result.keyframe_updates);
         out_result_dict["point_updates"] = std::move(result.point_updates);
+        out_result_dict["num_untrusted_keyframes"] = result.num_untrusted_keyframes;
     }
 
     return std::make_pair(result.mean_squared_error, out_result_dict);
@@ -130,6 +132,7 @@ inline std::pair<double, py::dict> global_bundle_adjustment_map_wrapper_g2o(
     if (fill_result_dict) {
         out_result_dict["keyframe_updates"] = std::move(result.keyframe_updates);
         out_result_dict["point_updates"] = std::move(result.point_updates);
+        out_result_dict["num_untrusted_keyframes"] = result.num_untrusted_keyframes;
     }
 
     return std::make_pair(result.mean_squared_error, out_result_dict);

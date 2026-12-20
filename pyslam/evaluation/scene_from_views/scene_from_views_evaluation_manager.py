@@ -227,7 +227,7 @@ class SceneFromViewsEvaluationManager:
                     job,
                     metrics_path,
                     status,
-                    f"killed: needs more than the RAM cap of {self.job_max_ram_gb} GB",
+                    f"killed: needs more than the RAM cap of {self.job_max_ram_gb} GiB",
                 )
             elif status is None:  # the process died before writing its metrics (e.g. a segfault)
                 status = "crashed"
@@ -321,8 +321,10 @@ class SceneFromViewsEvaluationManager:
         """
         report_gpu.csv/.md and plots/gpu_memory.png: for each method and number of views (over all
         the datasets and frame sets), the peak device memory of the process (NVML: CUDA context
-        included), the reconstruction time, and the status. A run that ran out of memory needed
-        more than the memory free on the GPU when it started: the table gives that lower bound.
+        included), the reconstruction time, and the status. For the runs that ran out of memory the
+        table gives the memory that was free on the GPU when they started (oom_with_free_gb): the
+        budget they failed with, not a lower bound of the memory they need, since an allocation can
+        also fail because of fragmentation. The *_gb values are in GiB (2**30 bytes).
         """
         import pandas as pd
 
@@ -352,7 +354,7 @@ class SceneFromViewsEvaluationManager:
                     if len(ok) and "gpu_peak_reserved_gb" in ok
                     else None
                 ),
-                "needs_more_than_gb": (
+                "oom_with_free_gb": (
                     oom["gpu_free_memory_at_start_gb"].min()
                     if len(oom) and "gpu_free_memory_at_start_gb" in oom
                     else None
@@ -397,14 +399,14 @@ class SceneFromViewsEvaluationManager:
 
         return (
             f"GPU: {first('gpu_name')} (compute capability {first('gpu_compute_capability')}), "
-            f"{median('gpu_total_memory_gb'):.2f} GB, of which {median('gpu_free_memory_at_start_gb'):.2f} GB "
+            f"{median('gpu_total_memory_gb'):.2f} GiB, of which {median('gpu_free_memory_at_start_gb'):.2f} GiB "
             f"free at the start of a run (median); torch {first('torch_version')}, "
             f"CUDA {first('cuda_version')}"
         )
 
     def _plot_gpu_memory(self, df, header):
         """Peak process memory against the number of views, one line per method; the runs out
-        of memory are crosses at the free memory, the memory they needed more than."""
+        of memory are crosses at the memory that was free when they started."""
         import matplotlib
 
         matplotlib.use("Agg")
@@ -447,7 +449,7 @@ class SceneFromViewsEvaluationManager:
                 df["gpu_total_memory_gb"].median(), color="black", ls=":", lw=1, label="GPU memory"
             )
         ax.set_xlabel("number of views")
-        ax.set_ylabel("peak GPU memory of the process [GB]")
+        ax.set_ylabel("peak GPU memory of the process [GiB]")
         ax.set_title("\n".join(textwrap.wrap(header, 110)), fontsize=7)
         ax.grid(alpha=0.3)
         ax.legend(fontsize=7, loc="center left", bbox_to_anchor=(1.01, 0.5))

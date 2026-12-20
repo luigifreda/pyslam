@@ -351,12 +351,15 @@ class GlobalBundleAdjustment:
         # Send a stop signal to Local Mapping
         # Avoid new keyframes are inserted while correcting the loop
         self.local_mapping.request_stop()
-        # wait till local mapping is idle
-        self.local_mapping.wait_idle(timeout=1.0, print=print)
-        while self.local_mapping.queue_size() > 0:
-            time.sleep(0.1)
-            Printer.yellow(
-                f"GlobalBundleAdjustment: waiting for local mapping to be idle and queue to be empty..."
+        # Wait until local mapping acknowledges the stop: queue drained and the current keyframe
+        # done (an empty queue alone does not mean the last popped keyframe is finished).
+        for _ in range(30):
+            if self.local_mapping.wait_stopped(timeout=1.0):
+                break
+            Printer.yellow(f"GlobalBundleAdjustment: waiting for local mapping to stop...")
+        else:
+            Printer.orange(
+                "GlobalBundleAdjustment: WARNING: local mapping did not stop, correcting anyway"
             )
 
         GlobalBundleAdjustment.print("GlobalBundleAdjustment: starting correction ...")
@@ -420,6 +423,11 @@ class GlobalBundleAdjustment:
         GlobalBundleAdjustment.print(
             f"GlobalBundleAdjustment: {num_kf_without_updates} keyframes without updates and {num_pt_without_updates} points without updates."
         )
+        num_untrusted_keyframes = result_dict.get("num_untrusted_keyframes", 0)
+        if num_untrusted_keyframes > 0:
+            GlobalBundleAdjustment.print(
+                f"GlobalBundleAdjustment: {num_untrusted_keyframes} keyframes with too few inlier observations (min {Parameters.kGBAMinKeyframeInlierObservations}) follow their spanning-tree parent."
+            )
 
         # Update all MapPoints and KeyFrames.
         # Local Mapping was active during BA, that means that there might be new keyframes

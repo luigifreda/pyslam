@@ -326,7 +326,9 @@ class LocalMapping:
 
     def stop_if_requested(self):
         with self.stop_mutex:
-            if self.stop_requested and not self.do_not_stop:
+            # Tracking inserts a keyframe while do_not_stop is set, so a keyframe pushed after
+            # step() saw an empty queue is still caught here: never stop with queued keyframes.
+            if self.stop_requested and not self.do_not_stop and self.queue.empty():
                 self.stopped = True
                 LocalMapping.print("LocalMapping: stopped...")
                 return True
@@ -335,6 +337,19 @@ class LocalMapping:
     def is_stopped(self):
         with self.stop_mutex:
             return self.stopped
+
+    def wait_stopped(self, timeout=None):
+        # Block until the worker has acknowledged a stop request: queue drained, current keyframe
+        # done, no keyframe being inserted. Returns False on timeout. Returns at once if the
+        # worker thread is not running (single-thread mode).
+        start = time.time()
+        while self.is_running and not self.is_stopped():
+            if self.reset_requested:
+                return False
+            if timeout is not None and time.time() - start >= timeout:
+                return False
+            time.sleep(0.001)
+        return True
 
     def set_do_not_stop(self, value):
         with self.stop_mutex:
@@ -350,10 +365,14 @@ class LocalMapping:
         with self.stop_mutex:
             self.stopped = False
             self.stop_requested = False
-            # emtpy the queue
-            while not self.queue.empty():
-                self.queue.get()
-            self.set_idle(True)
+            self.do_not_stop = False
+            # Do not discard queued keyframes: tracking adds a keyframe to the map before queuing
+            # it, so a discarded one would stay in the map without observations or covisibility
+            # links. After a proper stop the queue is empty anyway; wake the worker in case not.
+            with self.queue_condition:
+                self.queue_condition.notify_all()
+            if self.queue.empty():
+                self.set_idle(True)
             LocalMapping.print(f"LocalMapping: released...")
 
     def run(self):

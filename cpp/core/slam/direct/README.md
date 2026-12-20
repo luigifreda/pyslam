@@ -53,12 +53,13 @@ Stereo matching uses LK in every mode, because it is a depth measurement and not
 | `photometric/depth_filter.h/.cpp` | SVO depth filter: Gaussian × Beta inverse-depth seeds, one-pixel τ, subpixel epipolar search, expiry |
 | `py_module/direct_slam_module.h` | pybind11 `DirectSlam` |
 | `tests_cpp/test_direct_slam.cpp` | Synthetic photometric, LK, stereo, RGBD, outlier, loss/recovery and settings checks; SVO depth-filter equivalence, τ geometry and semi-direct tracker regressions |
+| `tests_cpp/test_direct_backend_jacobians.cpp` | Local-BA edge Jacobians against finite differences, for every camera model, also behind the camera plane |
 | `tests_cpp/test_direct_components.cpp` | Unit tests of the shared building blocks: image helpers (sampler edge behavior, pyramid sizes), occupancy masks, `measure_live_points` (RGBD, rectified stereo, right image ignored without stereo), map/landmark bookkeeping, and the tracker hooks (hybrid's depth refresh without BA, keyframe-image ownership per mode) |
 | `tests_py/test_direct_slam.py` | Binding snapshot ownership, shapes, metadata and reset |
 | `tests_py/test_semi_direct_slam.py` | `semi_direct` through the binding: mode aliases, monocular gating and two-view initialization, RGBD seeds where depth is missing |
 | `tests_py/test_direct_loop_features.py`, `test_direct_loop_gate.py` | Loop-closing bridge (`direct_loop_closing.py`): deferred keyframe features, pose sync, reset, and the tracking-idle gate |
 | `tests_py/test_direct_loop_monocular.py` | Monocular loop-closing bridge: landmark association and late refresh, delayed submission, point fusion, descriptor points kept on the direct landmarks; relocalization (recent keyframes, then the keyframe database) |
-| `tests_py/test_main_slam_direct.py` | `main_slam_direct.py`: viewers stay open after the last frame until closed or `q`; monocular viewer scale; image undistortion for a distorted pinhole; `--distortion model` rebuilding it as `pinhole_radtan8`, and a TUM1 `pinhole_radtan8` camera matching OpenCV's projection and unprojecting every pixel |
+| `tests_py/test_main_slam_direct.py` | `main_slam_direct.py`: viewers stay open after the last frame until closed or `q`; monocular viewer scale; image undistortion for a distorted pinhole; `--distortion model` rebuilding it as `pinhole_radtan8`, and a TUM1 `pinhole_radtan8` camera matching OpenCV's projection and unprojecting every pixel; `--clahe` filtering only the tracked images |
 
 The sources are listed in `cpp/core/slam/CMakeLists.txt` and linked into `cpp_core`. Includes use the full path from `cpp/core`, for example `#include "slam/direct/core/direct_frontend.h"`. Python imports the class from `pyslam.slam.cpp`.
 
@@ -73,11 +74,17 @@ The sources are listed in `cpp/core/slam/CMakeLists.txt` and linked into `cpp_co
 
 The photometric Jacobian is `∂π/∂X` from the camera model times the left SE3 increment `[t, ω]`. Reference points are lifted once. A pyramid level scales the projected pixel and that Jacobian; it does not build another camera. Depth stays metric.
 
+Depth means `tracking_depth()` (`geometry/ray_geometry.h`) everywhere in the tracking geometry: patch references, inverse-depth seeds, monocular priors, keyframe motion triggers and visibility tests. It is the camera-frame `z` for models that only see forward (`Camera::requires_positive_depth()`: pinhole, `pinhole_radtan8`) and the range along the ray for `kannala_brandt4` and `double_sphere`, whose images also contain rays past 90 degrees with `z <= 0`. A sensor depth image and rectified disparity always store `z` and go through `lift_pixel_depth()`, which rejects such rays.
+
 ## Depth
 
-Stereo correspondence is pyramidal Lucas–Kanade, not a descriptor match. A right camera then uses `Camera::triangulate_stereo_point`. A rectified stereo camera with no right camera (KITTI) uses `depth = bf / (u_l - u_r)` when the vertical mismatch is under 2 px and the disparity is positive. RGBD samples the depth image and multiplies by `Camera::depth_factor`, then lifts the raw pixel with `unproject_bearing`.
+Lucas–Kanade, the photometric aligners and their intensity gates assume that a point keeps its brightness. Auto-exposure breaks that: TUM-VI and EuRoC change the global brightness by up to 3 times between consecutive frames, which used to drop every track at once. `brightness_step` (`core/image_utils`) therefore estimates the global brightness ratio of every two consecutive frames from their histograms. When it is outside `1 / 1.15 … 1.15`, the older image is histogram-matched to the current one; otherwise it is used unchanged. `semi_direct` compares against keyframes that are several frames old, where changed scene content would look like a brightness change, so it multiplies the steps since the keyframe and matches only when that product is outside the same range. The left and right images of a pair are not matched to each other.
 
-A new landmark needs a finite depth in `(seed_min_depth, seed_max_depth)` (default `(0.5, 80)` meters; `metric_point_ok`). An undistorted pinhole checks `z`; a raw-pixel camera keeps `z > 0` and applies that window to the ray length. `Camera::depth_threshold` is the sparse SLAM close/far split and is not used as a validity gate here.
+After a loss, a pose fitted to wrong matches can have enough inliers to resume and would then corrupt the map. `depth_confirms_pose` (`core/depth_measurement`) therefore checks the first accepted pose after a loss, and every relocalized pose, against the stereo or RGBD depths of the current frame. At least 6 points must be measurable and 75% of them must agree; otherwise the frame stays `LOST`.
+
+Stereo correspondence is pyramidal Lucas–Kanade, not a descriptor match. A right camera then uses `Camera::triangulate_stereo_point`; its LK search starts at the live landmark's predicted right pixel, or for a new corner at its ray projected from `sqrt(seed_min_depth * seed_max_depth)`, because the relative rotation of a native rig shifts even distant points. A rectified stereo camera with no right camera (KITTI) uses `depth = bf / (u_l - u_r)` when the vertical mismatch is under 2 px and the disparity is positive. RGBD samples the depth image and multiplies by `Camera::depth_factor`, then lifts the raw pixel with `unproject_bearing`.
+
+A new landmark needs a finite depth in `(seed_min_depth, seed_max_depth)` (default `(0.5, 80)` meters; `metric_point_ok`). An undistorted pinhole checks `z`; a raw-pixel camera applies that window to the ray length, and `pinhole_radtan8` also keeps `z > 0`. `Camera::depth_threshold` is the sparse SLAM close/far split and is not used as a validity gate here.
 
 ## Tracking
 
@@ -147,6 +154,9 @@ DIRECT_SLAM.num_features_tracking: 50
 DIRECT_SLAM.num_features_tracking_bad: 20
 # Replenish tracks and insert a keyframe when the live-track count falls below this value.
 DIRECT_SLAM.num_features_needed_for_keyframe: 80
+# Match the gray levels of the older image to the current one when the global brightness changed by
+# more than 15% (auto-exposure). LK and the patch aligners assume equal brightness.
+DIRECT_SLAM.brightness_compensation: true
 # Run synchronous local BA on keyframes; manual bundle_adjustment() remains available.
 DIRECT_SLAM.local_ba: true
 # Maximum recent keyframes in the BA window (>= 2); the oldest window pose is fixed.
@@ -193,9 +203,10 @@ The viewer shows the current camera, keyframes, accumulated landmarks in black, 
 Synthetic checks:
 
 ```bash
-cmake --build cpp/core/slam/build --target test_direct_slam test_direct_components -j"$(nproc)"
+cmake --build cpp/core/slam/build --target test_direct_slam test_direct_components test_direct_backend_jacobians -j"$(nproc)"
 ./cpp/core/slam/build/tests_cpp/direct_slam/test_direct_slam
 ./cpp/core/slam/build/tests_cpp/direct_slam/test_direct_components
+./cpp/core/slam/build/tests_cpp/direct_slam/test_direct_backend_jacobians
 python -m unittest discover -s cpp/core/slam/direct/tests_py
 ```
 
@@ -212,4 +223,4 @@ Validated locally on the configured color KITTI sequence 00. The baseline rows b
 | `klt`, with local BA | 4,541 (complete sequence) | 0 | 8.85 m |
 | `hybrid`, with local BA | 1,000 | 0 | 3.79 m |
 
-The C++ regression executable and Python binding test pass, including stereo/native-rig/RGBD BA recovery, outlier rejection, fixed gauges, bounded windows, unobservable graph rejection, corrected trajectories, frontend propagation, reset, and shared feature rendering. The shared viewer and feature window were smoke-tested for 30 frames with clean shutdown. These runs use 200 requested corners, a 7-keyframe window, and 10 initial BA iterations. Real RGBD sequences have not been evaluated in this change.
+The C++ regression executable and Python binding test pass, including stereo/native-rig/RGBD BA recovery, outlier rejection, fixed gauges, bounded windows, unobservable graph rejection, corrected trajectories, frontend propagation, reset, and shared feature rendering. The shared viewer and feature window were smoke-tested for 30 frames with clean shutdown. These runs use 200 requested corners, a 7-keyframe window, and 10 initial BA iterations. TUM fr1 RGBD results are in [docs/direct_slam.md](../../../../docs/direct_slam.md#distorted-pinhole-cameras).

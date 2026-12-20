@@ -340,7 +340,7 @@ def test_gpu_report(tmp_path):
     assert gpu.loc[("A", 8), "gpu_process_peak_gb"] == pytest.approx(4.5)  # worst over the runs
     assert gpu.loc[("A", 8), "ok"] == 2 and gpu.loc[("A", 8), "fits"] == "yes"
     assert gpu.loc[("A", 32), "fits"] == "no (out of memory)"
-    assert gpu.loc[("A", 32), "needs_more_than_gb"] == pytest.approx(9.5)
+    assert gpu.loc[("A", 32), "oom_with_free_gb"] == pytest.approx(9.5)
     assert gpu.loc[("B", 8), "fits"] == "no (out of memory)"
     report = (tmp_path / "report_gpu.md").read_text()
     assert "Test GPU" in report and "max_num_views" in report

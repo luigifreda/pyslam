@@ -20,6 +20,7 @@
 #include "slam/direct/core/monocular_initializer.h"
 
 #include "slam/direct/core/depth_measurement.h"
+#include "slam/direct/core/image_utils.h"
 #include "slam/direct/geometry/ray_geometry.h"
 #include "slam/direct/features/corner_detection.h"
 #include "slam/direct/geometry/triangulation.h"
@@ -97,7 +98,8 @@ bool MonocularInitializer::add_frame(const cv::Mat &gray, int img_id, double tim
     std::vector<Vec2d> previous;
     previous.reserve(tracks_.size());
     for (const LivePoint &track : tracks_) previous.push_back(track.uv);
-    const LkTrack lk = track_pyramidal_lk(last_gray_, gray, previous, previous, params_);
+    const LkTrack lk = track_pyramidal_lk(match_brightness(last_gray_, gray, params_), gray, previous,
+                                          previous, params_);
     const bool contiguous = img_id == last_img_id_ + 1;
     std::vector<LivePoint> kept;
     kept.reserve(tracks_.size());
@@ -220,10 +222,10 @@ bool MonocularInitializer::try_two_view() {
         const LivePoint &track = tracks_[accepted[k]];
         // Inverse-depth variance of a one-pixel error, as the depth filter measures it.
         double sigma2 = 0.0;
-        const double z = X.z();
-        const double tau = depth_uncertainty_one_pixel(*camera_, result.T_cur_ref, track.uv_ref, z, px_error_angle);
+        const double depth = tracking_depth(*camera_, X);
+        const double tau = depth_uncertainty_one_pixel(*camera_, result.T_cur_ref, track.uv_ref, depth, px_error_angle);
         if (tau > 0.0) {
-            const double sigma = 0.5 * (1.0 / std::max(1e-7, z - tau) - 1.0 / (z + tau));
+            const double sigma = 0.5 * (1.0 / std::max(1e-7, depth - tau) - 1.0 / (depth + tau));
             if (sigma > 0.0 && std::isfinite(sigma)) sigma2 = sigma * sigma;
         }
         result.uv_ref.push_back(track.uv_ref);

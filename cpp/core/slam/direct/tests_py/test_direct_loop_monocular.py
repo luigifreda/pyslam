@@ -313,6 +313,19 @@ class DirectLoopMonocularTest(unittest.TestCase):
         self.assertEqual([call[0] for call in calls], ["local"])
         self.assertEqual(len(restarted), 1)
 
+    def test_relocalization_restarts_tracking_on_the_tracked_images(self):
+        bridge, frame, _, restarted = self.relocalization_bridge(local_ok=True, global_ok=False)
+        image, right, tracked, tracked_right = (np.full((8, 8), i, np.uint8) for i in range(4))
+        with patch.object(direct_loop_closing, "Frame", return_value=frame) as make_frame:
+            self.assertTrue(bridge.relocalize(image, right, None, 5, 0.5))
+            self.assertTrue(bridge.relocalize(
+                image, right, None, 6, 0.6, tracked_images=(tracked, tracked_right)))
+        self.assertIs(restarted[0][0], image)
+        self.assertIs(restarted[0][1], right)
+        self.assertIs(restarted[1][0], tracked)
+        self.assertIs(restarted[1][1], tracked_right)
+        self.assertIs(make_frame.call_args.args[1], image)  # Descriptors use the original image.
+
     def test_failed_relocalization_leaves_direct_slam_untouched(self):
         bridge, frame, calls, restarted = self.relocalization_bridge(local_ok=False, global_ok=False)
         with patch.object(direct_loop_closing, "Frame", return_value=frame):
