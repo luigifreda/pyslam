@@ -1327,7 +1327,10 @@ class ScannetGroundTruth(GroundTruth):
         timestamp = self.timestamps_[frame_id]
         pos = self.poses_[frame_id]
         x, y, z = pos[0:3, 3] * self.scale
-        qx, qy, qz, qw = pos[0:4, 0]
+        if np.isfinite(pos).all():
+            qx, qy, qz, qw = rotmat2qvec(pos[0:3, 0:3])
+        else:  # ScanNet stores -inf matrices for frames with lost tracking
+            qx, qy, qz, qw = np.full(4, np.nan)
         if x_prev is None:
             abs_scale = 1
         else:
