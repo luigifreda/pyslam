@@ -26,7 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import pyslam.config  # noqa: F401  (sets up the import paths)
-from pyslam.loop_closing.loop_closing import compute_loop_connections, compute_loop_side_keyframes
+from pyslam.loop_closing.loop_closing import compute_loop_connections, is_on_loop_side
 
 
 class FakeKeyFrame:
@@ -68,32 +68,30 @@ def kids(keyframes):
 
 class TestLoopConnections(unittest.TestCase):
     def setUp(self):
-        # Loop side 0..9; this side 50..64. The corrected group (covisible set of the current
-        # keyframe 64) is 50 and 58..64: it skips 51..57, which stay uncorrected.
-        self.kf = {k: FakeKeyFrame(k) for k in list(range(10)) + list(range(50, 65))}
-        for a in range(50, 64):
-            link(self.kf[a], self.kf[a + 1])  # consecutive keyframes are covisible
+        # Loop side 0..19; this side 50..64. Consecutive keyframes are covisible up to 3 apart.
+        # The corrected group (covisible set of the current keyframe 64) is 50 and 58..64: it
+        # skips 51..57, which stay uncorrected.
+        self.kf = {k: FakeKeyFrame(k) for k in list(range(20)) + list(range(50, 65))}
+        for side in (range(0, 20), range(50, 65)):
+            for a in side:
+                for d in (1, 2, 3):
+                    if a + d in side:
+                        link(self.kf[a], self.kf[a + d])
         for a in range(58, 64):
             link(self.kf[a], self.kf[64])
         link(self.kf[50], self.kf[64])
-        for a in range(9):
-            link(self.kf[a], self.kf[a + 1])
         self.current = self.kf[64]
-        self.loop_kf = self.kf[3]
+        self.loop_kf = self.kf[5]
         self.group = [self.kf[50]] + [self.kf[k] for k in range(58, 65)]
-        # taken before the correction updates any connection
-        self.loop_side = compute_loop_side_keyframes(self.loop_kf)
 
     def connections(self):
-        return compute_loop_connections(self.group, self.current, self.loop_kf, self.loop_side)
-
-    def test_loop_side_is_the_loop_keyframe_group_and_its_neighbors(self):
-        self.assertEqual(kids(self.loop_side), [1, 2, 3, 4, 5])
+        return compute_loop_connections(self.group, self.current, self.loop_kf)
 
     def test_skipped_keyframes_of_this_side_are_not_loop_connections(self):
-        # Fusion links group keyframes to the loop side and to the skipped 51..57 (this side)
+        # Fusion links group keyframes to the loop side and to the skipped 51..57 (this side,
+        # previous neighbors of 50 or 58..60)
         for k in (62, 63, 64):
-            for j in (2, 3, 4):
+            for j in (4, 5, 6):
                 link(self.kf[k], self.kf[j], after_fusion_only=True)
         link(self.kf[63], self.kf[55], after_fusion_only=True)
         link(self.kf[64], self.kf[53], after_fusion_only=True)
@@ -103,19 +101,38 @@ class TestLoopConnections(unittest.TestCase):
 
         for kfi, connected in connections.items():
             self.assertTrue(
-                all(c.kid < 10 for c in connected),
+                all(c.kid < 20 for c in connected),
                 f"{kfi}: loop connections to this side of the loop: {kids(connected)}",
             )
-        self.assertEqual(kids(connections[self.kf[64]]), [2, 3, 4])
-        self.assertEqual(kids(connections[self.kf[63]]), [2, 3, 4])
+        self.assertEqual(kids(connections[self.kf[64]]), [4, 5, 6])
+        self.assertEqual(kids(connections[self.kf[63]]), [4, 5, 6])
         self.assertEqual(connections[self.kf[58]], [])
 
-    def test_links_outside_the_loop_side_are_not_loop_connections(self):
-        # 8 is on the old side but outside the loop keyframe's neighborhood: not a loop connection
-        link(self.kf[64], self.kf[8], after_fusion_only=True)
-        link(self.kf[64], self.kf[3], after_fusion_only=True)
-        connections = self.connections()
-        self.assertEqual(kids(connections[self.kf[64]]), [3])
+    def test_repeated_loop_keeps_the_links_to_the_loop_side(self):
+        # A previous loop correction already made the group covisible with the loop side (as in
+        # direct SLAM, which closes a loop every few keyframes along a revisited stretch).
+        for k in (58, 59):
+            for j in (3, 4, 5):
+                link(self.kf[k], self.kf[j])
+        for j in (2, 3, 4, 6, 15):
+            link(self.kf[64], self.kf[j], after_fusion_only=True)
+        self.assertEqual(kids(self.connections()[self.kf[64]]), [2, 3, 4, 5, 6, 15])
+
+    def test_repeated_loop_still_rejects_skipped_keyframes_of_this_side(self):
+        for j in (3, 4, 5):
+            link(self.kf[58], self.kf[j])
+        link(self.kf[64], self.kf[55], after_fusion_only=True)
+        self.assertEqual(kids(self.connections()[self.kf[64]]), [5])
+
+    def test_side_of_the_loop(self):
+        side = [k for k, kf in self.kf.items() if is_on_loop_side(kf, self.current, self.loop_kf)]
+        self.assertEqual(side, list(range(20)))
+
+    def test_old_keyframes_beyond_the_loop_side_stay_loop_connections(self):
+        # As in ORB-SLAM2: a new link to a keyframe no group keyframe saw is a loop connection
+        link(self.kf[64], self.kf[15], after_fusion_only=True)
+        link(self.kf[64], self.kf[5], after_fusion_only=True)
+        self.assertEqual(kids(self.connections()[self.kf[64]]), [5, 15])
 
     def test_group_members_are_never_loop_connections(self):
         link(self.kf[50], self.kf[61], after_fusion_only=True)  # new link inside the group

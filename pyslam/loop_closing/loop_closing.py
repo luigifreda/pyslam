@@ -469,49 +469,41 @@ class LoopGeometryChecker:
         return False
 
 
-def compute_loop_side_keyframes(loop_keyframe):
-    """Keyframes on the other side of the loop: the loop keyframe, its covisible group (whose map
-    points are fused into the corrected group) and their neighbors. Take it before the loop
-    correction updates any connection: afterwards the covisibility links both sides."""
-    loop_group = set(loop_keyframe.get_covisible_keyframes())
-    loop_group.add(loop_keyframe)
-    loop_side = set(loop_group)
-    for kf in loop_group:
-        loop_side.update(kf.get_covisible_keyframes())
-    return loop_side
+def is_on_loop_side(keyframe, current_keyframe, loop_keyframe):
+    """True if the keyframe belongs to the other side of the loop: it was created closer in time to
+    the loop keyframe than to the current one."""
+    return abs(keyframe.kid - loop_keyframe.kid) < abs(keyframe.kid - current_keyframe.kid)
 
 
-def compute_loop_connections(group_keyframes, current_keyframe, loop_keyframe, loop_side_keyframes):
+def compute_loop_connections(group_keyframes, current_keyframe, loop_keyframe):
     """Update the covisibility of the corrected group after loop fusion and return its new links
     to the other side of the loop: {keyframe: [connected keyframes]} for the essential graph.
 
     The essential graph measures a loop connection between the corrected pose of the group
-    keyframe and the current pose of the other keyframe, so the other keyframe must be on the
-    other side of the loop. A new link is a loop connection only if the keyframe is on the loop
-    side (loop_side_keyframes) and is no neighbor of the group; any other keeps its normal
-    covisibility edge, measured with non-corrected poses.
-
-    Bug fix: keyframes torn out of the trajectory at the loop junction after a loop closure (the
-    essential graph optimizer was right, its input was wrong). The previous rule, as in ORB-SLAM2,
-    only removed each keyframe's own previous neighbors and the group. But the corrected group
-    (the covisible set of the current keyframe) can skip keyframes of this side of the loop: in
-    a KITTI 06 monocular run it was 353
-    and 361..383, leaving 354..360 uncorrected. Fusion then linked 381 and 382 to 351..360, and
-    those links became loop connections, measured between a corrected and an uncorrected pose:
-    each imposed the whole loop correction (scale x0.47 and the displacement) between adjacent
-    keyframes. The pose graph optimization moved the current keyframe 382 behind 381 and its
-    child 383 one meter away (0.13 m apart before), and GBA could not pull them back: 383 was left
-    with too few inlier observations. See tests/loopclosing/test_loop_connections.py.
+    keyframe and the current pose of the other keyframe, so the latter must not be an uncorrected
+    keyframe of this side of the loop: it would impose the whole loop correction between two nearby
+    keyframes. As in ORB-SLAM2, a loop connection is a new link that is neither a previous neighbor
+    of the keyframe nor in the group. But the group (the covisible set of the current keyframe) can
+    skip keyframes of this side, and fusion can then link group keyframes to them. So, in addition,
+    a previous neighbor of any group keyframe is accepted only if it is on the loop side, which
+    happens when a previous loop correction already joined the two sides. Otherwise it keeps its
+    normal covisibility edge, measured with non-corrected poses. (The optimizers also ignore links
+    with a low weight, so this only matters for strong ones.)
     """
-    group_previous_neighbors = set(group_keyframes)
-    for kfi in group_keyframes:
-        group_previous_neighbors.update(kfi.get_covisible_keyframes())
-    loop_side = set(loop_side_keyframes) - group_previous_neighbors
+    group = set(group_keyframes)
+    previous_neighbors = {kfi: set(kfi.get_covisible_keyframes()) for kfi in group_keyframes}
+    excluded = group | {
+        kf
+        for kf in set().union(*previous_neighbors.values())
+        if not is_on_loop_side(kf, current_keyframe, loop_keyframe)
+    }
 
     loop_connections = {}
     for kfi in group_keyframes:
         kfi.update_connections()
-        loop_connections[kfi] = set(kfi.get_connected_keyframes()) & loop_side
+        loop_connections[kfi] = (
+            set(kfi.get_connected_keyframes()) - previous_neighbors[kfi] - excluded
+        )
 
     # The verified loop (current keyframe, loop keyframe) is always a loop connection
     loop_connections.setdefault(current_keyframe, set()).add(loop_keyframe)
@@ -592,16 +584,19 @@ class LoopCorrector:
             else:
                 Printer.orange("LoopCorrector: WARNING: local mapping did not stop, correcting anyway")
 
-            # Other side of the loop, before any connection update links both sides
-            loop_side_keyframes = compute_loop_side_keyframes(
-                self.loop_geometry_checker.success_loop_kf
-            )
-
             # ensure current keyframe is updated
             current_keyframe.update_connections()
 
             # retrieve keyframes connected to the current keyframe and compute corrected Sim3 pose by propagation
-            current_connected_keyframes = current_keyframe.get_connected_keyframes()
+            # Only this side of the loop is corrected. If a previous loop correction already joined the
+            # two sides, the current keyframe is also connected to the loop side: moving that too
+            # would carry the loop keyframe along with the correction and leave the loop open.
+            loop_keyframe = self.loop_geometry_checker.success_loop_kf
+            current_connected_keyframes = [
+                kf
+                for kf in current_keyframe.get_connected_keyframes()
+                if not is_on_loop_side(kf, current_keyframe, loop_keyframe)
+            ]
             current_connected_keyframes.append(current_keyframe)
 
             self.corrected_sim3_map = {}  # reset dictionary
@@ -655,6 +650,14 @@ class LoopCorrector:
                         ):  # use kid here
                             continue
 
+                        # A point shared with the loop side (fused by a previous loop correction)
+                        # stays with its reference keyframe there
+                        reference_keyframe = map_point.get_reference_keyframe()
+                        if reference_keyframe is not None and is_on_loop_side(
+                            reference_keyframe, current_keyframe, loop_keyframe
+                        ):
+                            continue
+
                         # Project with non-corrected pose and project back with corrected pose
                         p3dw = map_point.pt().reshape(3, 1)
                         # corrected_p3dw = corrected_Swi @ Siw @ p3dw
@@ -692,12 +695,10 @@ class LoopCorrector:
             loop_connections = compute_loop_connections(
                 current_connected_keyframes,
                 current_keyframe,
-                self.loop_geometry_checker.success_loop_kf,
-                loop_side_keyframes,
+                loop_keyframe,
             )
 
             LoopClosing.print(f"LoopCorrector: optimizing pose graph")
-            loop_keyframe = self.loop_geometry_checker.success_loop_kf
             if Parameters.kOptimizationLoopClosingUseGtsam:
                 optimize_essential_graph_fun = optimizer_gtsam.optimize_essential_graph
             else:

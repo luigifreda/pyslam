@@ -111,7 +111,8 @@ namespace g2o
           {
             double sigma2= sigma*sigma;
             A = ((sigma-1)*s+1)/sigma2;
-            B= ((0.5*sigma2-sigma+1)*s)/(sigma2*sigma);
+            // pySLAM fix: the "-1" was missing (B must tend to 1/6, not to 1/sigma^3). See log().
+            B = ((0.5*sigma2-sigma+1)*s-1)/(sigma2*sigma);
             R = (I + Omega + Omega2);
           }
           else
@@ -185,7 +186,11 @@ namespace g2o
             omega=0.5*deltaR(R);
             Omega = skew(omega);
             A = ((sigma-1)*s+1)/(sigma2);
-            B = ((0.5*sigma2-sigma+1)*s)/(sigma2*sigma);
+            // pySLAM fix: the "-1" was missing. B blew up as 1/sigma^3 instead of tending to 1/6,
+            // and for a small rotation with s != 1 the log lost the translation components
+            // orthogonal to the rotation axis. EdgeSim3 then did not see them, and the essential
+            // graph could move keyframes of a straight path far apart at almost no cost.
+            B = ((0.5*sigma2-sigma+1)*s-1)/(sigma2*sigma);
           }
           else
           {

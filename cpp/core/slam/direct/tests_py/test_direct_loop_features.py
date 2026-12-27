@@ -104,6 +104,30 @@ class DirectLoopFeaturesTest(unittest.TestCase):
             keyframe_observations=lambda i: (ids, np.zeros((12, 2)), old_points_c))
         np.testing.assert_allclose(bridge._monocular_scales(new_tcw), [1.0, 2.0, 3.0], rtol=1e-9)
 
+    def test_newest_keyframes_take_the_scale_of_the_correction(self):
+        # A loop correction divides the baselines by s = 2.5. The newest keyframes have no features
+        # yet: with scale 1 their landmarks would keep the old scale, and tracking continues there.
+        def pose(z, yaw):
+            twc = np.eye(4)
+            twc[:3, :3] = [[np.cos(yaw), 0, np.sin(yaw)], [0, 1, 0], [-np.sin(yaw), 0, np.cos(yaw)]]
+            twc[:3, 3] = [0.1 * z, 0.0, z]
+            return twc
+
+        old = [pose(z, 0.02 * z) for z in (0.0, 1.0, 2.2)]
+        new = [twc.copy() for twc in old]
+        for twc in new:
+            twc[:3, 3] /= 2.5
+        scale = DirectLoopClosing._scale_from_baseline
+        for i in (1, 2):
+            self.assertAlmostEqual(
+                scale(np.linalg.inv(new[i - 1]), np.linalg.inv(new[i]), old[i - 1], old[i]), 2.5)
+        # Moved rigidly with the previous keyframe (as GBA does without an update): scale 1.
+        shift = pose(3.0, 0.3)
+        self.assertAlmostEqual(scale(np.linalg.inv(shift @ old[0]), np.linalg.inv(shift @ old[1]),
+                                     old[0], old[1]), 1.0)
+        # No baseline: nothing to measure.
+        self.assertEqual(scale(np.eye(4), np.eye(4), np.eye(4), np.eye(4)), 1.0)
+
     def test_initialization_keeps_the_reference_frame_however_long_it_takes(self):
         # Review finding 5: the reference image must never be evicted, and another image must
         # never be paired with the reference pose.

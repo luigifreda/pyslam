@@ -769,7 +769,9 @@ class DirectLoopClosing:
         recovers s. Descriptor points of direct landmarks sit on those landmarks (see
         _sync_landmark_points), so the ratio compares the same 3D point. A changed keyframe
         without enough support between two supported ones takes the scale interpolated between
-        them; outside every supported span it keeps scale 1: a neighbor's scale is never
+        them. After the last supported one (the newest keyframes, which have no features yet and
+        from which tracking continues) the scale comes from the correction itself, see
+        _scale_from_baseline(). Otherwise it keeps scale 1: a neighbor's scale is never
         extrapolated onto it.
         """
         direct_twc, _ = self.direct_slam.keyframes()
@@ -806,9 +808,31 @@ class DirectLoopClosing:
             inside = (missing > valid[0]) & (missing < valid[-1])
             scales[missing[inside]] = np.interp(missing[inside], valid, scales[valid])
             scales[missing[~inside]] = 1.0
+            for i in missing[missing > valid[-1]]:
+                scales[i] = self._scale_from_baseline(
+                    poses[i - 1], poses[i], direct_twc[i - 1], direct_twc[i])
         if np.max(np.abs(scales - 1.0)) < 1e-9:
             return None
         return scales.tolist()
+
+    @staticmethod
+    def _scale_from_baseline(previous_tcw, tcw, previous_old_twc, old_twc):
+        """Scale of the correction of a keyframe without point support, from its pose relative to
+        the previous keyframe. The essential graph keeps that relative pose up to scale: a
+        similarity of scale s divides the baseline by s. Returns 1 if the keyframe moved in any
+        other way, or if the baseline is too short to tell.
+
+        Bug fix: the newest keyframes used to keep scale 1. Their poses were corrected but their
+        landmarks stayed at the old scale, and tracking continued from them: on KITTI 06, after a
+        first loop correction of scale 2.6, the next loop found a new scale error of 3.7."""
+        old = np.linalg.inv(np.asarray(old_twc)) @ np.asarray(previous_old_twc)
+        new = np.asarray(tcw) @ np.linalg.inv(np.asarray(previous_tcw))
+        old_length, new_length = np.linalg.norm(old[:3, 3]), np.linalg.norm(new[:3, 3])
+        if min(old_length, new_length) < 1e-6 or np.max(np.abs(old[:3, :3] - new[:3, :3])) > 1e-2:
+            return 1.0
+        if old[:3, 3] @ new[:3, 3] < 0.999 * old_length * new_length:
+            return 1.0
+        return float(old_length / new_length)
 
     def _publish_poses(self):
         if not self._keyframes:
