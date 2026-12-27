@@ -469,6 +469,57 @@ class LoopGeometryChecker:
         return False
 
 
+def compute_loop_side_keyframes(loop_keyframe):
+    """Keyframes on the other side of the loop: the loop keyframe, its covisible group (whose map
+    points are fused into the corrected group) and their neighbors. Take it before the loop
+    correction updates any connection: afterwards the covisibility links both sides."""
+    loop_group = set(loop_keyframe.get_covisible_keyframes())
+    loop_group.add(loop_keyframe)
+    loop_side = set(loop_group)
+    for kf in loop_group:
+        loop_side.update(kf.get_covisible_keyframes())
+    return loop_side
+
+
+def compute_loop_connections(group_keyframes, current_keyframe, loop_keyframe, loop_side_keyframes):
+    """Update the covisibility of the corrected group after loop fusion and return its new links
+    to the other side of the loop: {keyframe: [connected keyframes]} for the essential graph.
+
+    The essential graph measures a loop connection between the corrected pose of the group
+    keyframe and the current pose of the other keyframe, so the other keyframe must be on the
+    other side of the loop. A new link is a loop connection only if the keyframe is on the loop
+    side (loop_side_keyframes) and is no neighbor of the group; any other keeps its normal
+    covisibility edge, measured with non-corrected poses.
+
+    Bug fix: keyframes torn out of the trajectory at the loop junction after a loop closure (the
+    essential graph optimizer was right, its input was wrong). The previous rule, as in ORB-SLAM2,
+    only removed each keyframe's own previous neighbors and the group. But the corrected group
+    (the covisible set of the current keyframe) can skip keyframes of this side of the loop: in
+    a KITTI 06 monocular run it was 353
+    and 361..383, leaving 354..360 uncorrected. Fusion then linked 381 and 382 to 351..360, and
+    those links became loop connections, measured between a corrected and an uncorrected pose:
+    each imposed the whole loop correction (scale x0.47 and the displacement) between adjacent
+    keyframes. The pose graph optimization moved the current keyframe 382 behind 381 and its
+    child 383 one meter away (0.13 m apart before), and GBA could not pull them back: 383 was left
+    with too few inlier observations. See tests/loopclosing/test_loop_connections.py.
+    """
+    group_previous_neighbors = set(group_keyframes)
+    for kfi in group_keyframes:
+        group_previous_neighbors.update(kfi.get_covisible_keyframes())
+    loop_side = set(loop_side_keyframes) - group_previous_neighbors
+
+    loop_connections = {}
+    for kfi in group_keyframes:
+        kfi.update_connections()
+        loop_connections[kfi] = set(kfi.get_connected_keyframes()) & loop_side
+
+    # The verified loop (current keyframe, loop keyframe) is always a loop connection
+    loop_connections.setdefault(current_keyframe, set()).add(loop_keyframe)
+
+    # Lists for C++ compatibility
+    return {kf: list(connections) for kf, connections in loop_connections.items()}
+
+
 class LoopCorrector:
     def __init__(
         self,
@@ -540,6 +591,11 @@ class LoopCorrector:
                 LoopClosing.print("LoopCorrector: waiting for local mapping to stop...")
             else:
                 Printer.orange("LoopCorrector: WARNING: local mapping did not stop, correcting anyway")
+
+            # Other side of the loop, before any connection update links both sides
+            loop_side_keyframes = compute_loop_side_keyframes(
+                self.loop_geometry_checker.success_loop_kf
+            )
 
             # ensure current keyframe is updated
             current_keyframe.update_connections()
@@ -633,35 +689,12 @@ class LoopCorrector:
             LoopClosing.print(f"LoopCorrector: updating covisibility graph...")
             # After the map point fusion, new links in the covisibility graph will appear attaching both sides of the loop
 
-            # Create a dictionary where each key is a KeyFrame and the value is a set of connected KeyFrames
-            loop_connections = defaultdict(set)
-
-            for kfi in current_connected_keyframes:
-                # Get previous neighbors (covisible keyframes)
-                previous_neighbors = kfi.get_covisible_keyframes()
-
-                # Update connections and get the new ones
-                kfi.update_connections()
-                loop_connections[kfi] = set(kfi.get_connected_keyframes())
-
-                # Remove previous neighbors from connections
-                for previous_neighbor in previous_neighbors:
-                    try:
-                        loop_connections[kfi].remove(previous_neighbor)
-                    except:
-                        pass  # not found
-
-                # Remove the current connected keyframes from the connection set
-                for other_kf in current_connected_keyframes:
-                    try:
-                        loop_connections[kfi].remove(other_kf)
-                    except:
-                        pass  # not found
-
-            # For C++ compatibility
-            loop_connections = {
-                kf: list(connections) for kf, connections in loop_connections.items()
-            }
+            loop_connections = compute_loop_connections(
+                current_connected_keyframes,
+                current_keyframe,
+                self.loop_geometry_checker.success_loop_kf,
+                loop_side_keyframes,
+            )
 
             LoopClosing.print(f"LoopCorrector: optimizing pose graph")
             loop_keyframe = self.loop_geometry_checker.success_loop_kf

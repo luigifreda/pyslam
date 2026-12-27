@@ -521,10 +521,16 @@ void Tracking::wait_for_local_mapping(double timeout, bool) {
 }
 
 void Tracking::update_tracking_history() {
-    if (state == SlamState::OK && f_cur && f_cur->kf_ref) {
-        const Eigen::Isometry3d Tcr = f_cur->isometry3d() * f_cur->kf_ref->isometry3d().inverse();
+    // Anchor each frame to the most recent keyframe, not to its covisibility reference keyframe
+    // (f_cur->kf_ref), which can be several keyframes back. Loop correction and GBA change the
+    // relative poses between keyframes (and the scale, in monocular), and the stored Tcr does not
+    // follow: the error grows with |t(Tcr)|, so frames anchored to an older keyframe stood out
+    // as isolated spikes in the final trajectory.
+    const KeyFramePtr anchor = kf_last ? kf_last : (f_cur ? f_cur->kf_ref : nullptr);
+    if (state == SlamState::OK && f_cur && anchor) {
+        const Eigen::Isometry3d Tcr = f_cur->isometry3d() * anchor->isometry3d().inverse();
         tracking_history.relative_frame_poses.push_back(Tcr);
-        tracking_history.kf_references.push_back(f_cur->kf_ref);
+        tracking_history.kf_references.push_back(anchor);
         tracking_history.timestamps.push_back(f_cur->timestamp);
         tracking_history.ids.push_back(f_cur->id);
     } else if (!tracking_history.relative_frame_poses.empty()) {
@@ -692,15 +698,26 @@ void Tracking::track(const cv::Mat &img, const cv::Mat &img_right, const cv::Mat
     }
     wait_for_local_mapping(Parameters::kWaitForLocalMappingTimeout);
 
+    bool need_reset = false;
     {
         std::unique_lock<MapMutex> map_lock(slam->map->update_lock());
         bool pending_relocalize = false;
         if (state == SlamState::OK) {
             f_ref->check_replaced_map_points();
             if (use_motion_model() && motion_model.is_ok) {
-                if (!tracking_history.relative_frame_poses.empty() && f_ref->kf_ref) {
-                    f_ref->update_pose(tracking_history.relative_frame_poses.back() *
-                                       f_ref->kf_ref->isometry3d());
+                if (!tracking_history.relative_frame_poses.empty() &&
+                    !tracking_history.kf_references.empty()) {
+                    // Re-anchor f_ref to the (possibly corrected) keyframe its last history entry
+                    // was stored against; resolve a culled keyframe like the final trajectory.
+                    KeyFramePtr anchor = tracking_history.kf_references.back();
+                    Eigen::Matrix4d Tcr = tracking_history.relative_frame_poses.back().matrix();
+                    while (anchor && anchor->is_bad()) {
+                        Tcr = Tcr * anchor->Tcp();
+                        anchor = anchor->get_parent();
+                    }
+                    if (anchor) {
+                        f_ref->update_pose(Eigen::Matrix4d(Tcr * anchor->Tcw()));
+                    }
                 }
                 create_vo_points_on_last_frame();
                 const Eigen::Vector3d position = f_ref->position();
@@ -749,10 +766,20 @@ void Tracking::track(const cv::Mat &img, const cv::Mat &img_right, const cv::Mat
             }
         }
         finish_tracked_frame(f_cur, img, img_right, depth);
+
+        need_reset = slam->reset_requested ||
+                     (state == SlamState::LOST && slam->map->num_keyframes_session() <= 5);
+        if (!need_reset) {
+            if (f_cur && !f_cur->kf_ref) {
+                f_cur->kf_ref = kf_ref;
+            }
+            // Store the frame pose relative to its anchor keyframe while still holding the map
+            // lock (as ORB-SLAM does): otherwise local BA, loop correction or GBA correction can
+            // move the anchor between the frame's tracking and this read.
+            update_tracking_history();
+        }
     }
 
-    const bool need_reset =
-        slam->reset_requested || (state == SlamState::LOST && slam->map->num_keyframes_session() <= 5);
     if (need_reset) {
         const SlamState state_before_reset = state;
         slam->reset_session();
@@ -762,10 +789,6 @@ void Tracking::track(const cv::Mat &img, const cv::Mat &img_right, const cv::Mat
         }
         return;
     }
-    if (f_cur && !f_cur->kf_ref) {
-        f_cur->kf_ref = kf_ref;
-    }
-    update_tracking_history();
     update_history();
     time_track = std::chrono::duration<double>(std::chrono::steady_clock::now() - time_start).count();
 }

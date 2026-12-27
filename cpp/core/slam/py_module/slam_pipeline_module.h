@@ -158,6 +158,28 @@ inline void bind_tracking(py::module &m) {
         .def_readonly("initializer", &pyslam::Tracking::initializer)
         .def_readonly("motion_model", &pyslam::Tracking::motion_model)
         .def_readonly("dyn_config", &pyslam::Tracking::dyn_config)
+        // Copy of the tracking history used by Slam::get_final_trajectory(), for diagnostics:
+        // per tracked frame, its pose relative to its reference keyframe (Tcr), the reference
+        // keyframe, timestamp, frame id and SLAM state.
+        .def("tracking_history_snapshot",
+             [](const pyslam::Tracking &self) {
+                 const auto &h = self.tracking_history;
+                 py::list relative_frame_poses;
+                 for (const auto &T : h.relative_frame_poses) {
+                     relative_frame_poses.append(Eigen::Matrix4d(T.matrix()));
+                 }
+                 py::list slam_states;
+                 for (const auto state : h.slam_states) {
+                     slam_states.append(python_slam_state(state));
+                 }
+                 py::dict out;
+                 out["relative_frame_poses"] = relative_frame_poses;
+                 out["kf_references"] = h.kf_references;
+                 out["timestamps"] = h.timestamps;
+                 out["ids"] = h.ids;
+                 out["slam_states"] = slam_states;
+                 return out;
+             })
         .def("track_previous_frame", &pyslam::Tracking::track_previous_frame,
              py::call_guard<py::gil_scoped_release>())
         .def("track_keyframe", &pyslam::Tracking::track_keyframe,

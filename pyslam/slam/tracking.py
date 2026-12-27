@@ -734,12 +734,18 @@ class Tracking:
 
     # store frame history in order to retrieve the complete camera trajectory
     def update_tracking_history(self):
-        if self.state == SlamState.OK:
+        # Anchor each frame to the most recent keyframe, not to its covisibility reference keyframe
+        # (f_cur.kf_ref), which can be several keyframes back. Loop correction and GBA change the
+        # relative poses between keyframes (and the scale, in monocular), and the stored Tcr does
+        # not follow: the error grows with |t(Tcr)|, so frames anchored to an older keyframe stood
+        # out as isolated spikes in the final trajectory.
+        anchor = self.kf_last if self.kf_last is not None else self.f_cur.kf_ref
+        if self.state == SlamState.OK and anchor is not None:
             isometry3d_Tcr = (
-                self.f_cur.isometry3d() * self.f_cur.kf_ref.isometry3d().inverse()
-            )  # pose of current frame w.r.t. current reference keyframe kf_ref
+                self.f_cur.isometry3d() * anchor.isometry3d().inverse()
+            )  # pose of current frame w.r.t. the anchor keyframe
             self.tracking_history.relative_frame_poses.append(isometry3d_Tcr)
-            self.tracking_history.kf_references.append(self.f_cur.kf_ref)
+            self.tracking_history.kf_references.append(anchor)
             self.tracking_history.timestamps.append(self.f_cur.timestamp)
             self.tracking_history.ids.append(self.f_cur.id)
         else:
@@ -1283,6 +1289,7 @@ class Tracking:
 
         # The map lock is released around loop_closing.relocalize(). That call enters
         # Python LoopClosing, and holding the lock across it deadlocks the C++ twin.
+        need_reset = False
         self.map.update_lock.acquire()
         try:
             # DEBUG:
@@ -1299,10 +1306,15 @@ class Tracking:
                 if kUseMotionModel and self.motion_model.is_ok:
                     print("using motion model for next pose prediction")
                     # update f_ref pose according to its reference keyframe (the pose of the reference keyframe could have been updated by local mapping)
-                    self.f_ref.update_pose(
-                        self.tracking_history.relative_frame_poses[-1]
-                        * self.f_ref.kf_ref.isometry3d()
-                    )
+                    # (re-anchor to the keyframe its last history entry was stored against;
+                    # resolve a culled keyframe like the final trajectory)
+                    anchor = self.tracking_history.kf_references[-1]
+                    Tcr = self.tracking_history.relative_frame_poses[-1].matrix()
+                    while anchor is not None and anchor.is_bad():
+                        Tcr = Tcr @ anchor.Tcp()
+                        anchor = anchor.parent
+                    if anchor is not None:
+                        self.f_ref.update_pose(Tcr @ anchor.Tcw())
                     if Parameters.kUseVisualOdometryPoints:
                         self.create_vo_points_on_last_frame()
 
@@ -1431,15 +1443,23 @@ class Tracking:
                                 kf.update_connections()
                             # if self.kf_ref is not None:
                             #     self.map.local_map.update(self.kf_ref)
+
+            need_reset = self.slam.reset_requested or (
+                self.state == SlamState.LOST and self.map.num_keyframes_session() <= 5
+            )
+            if not need_reset:
+                if self.f_cur.kf_ref is None:
+                    self.f_cur.kf_ref = self.kf_ref
+                # Store the frame pose relative to its anchor keyframe while still holding the map
+                # lock (as ORB-SLAM does): otherwise local BA, loop correction or GBA correction
+                # can move the anchor between the frame's tracking and this read.
+                self.update_tracking_history()  # must stay after having updated slam state (self.state)
         finally:
             self.map.update_lock.release()
 
         # end block {with self.map.update_lock:}
 
         # NOTE: this reset must be outside the block {with self.map.update_lock:}
-        need_reset = self.slam.reset_requested or (
-            self.state == SlamState.LOST and self.map.num_keyframes_session() <= 5
-        )
         if need_reset:
             Printer.yellow("\nTracking: SLAM resetting...\n")
             state_before_reset = self.state
@@ -1450,10 +1470,6 @@ class Tracking:
             Printer.yellow("\nTracking: SLAM reset done\n")
             return
 
-        if self.f_cur.kf_ref is None:
-            self.f_cur.kf_ref = self.kf_ref
-
-        self.update_tracking_history()  # must stay after having updated slam state (self.state)
         self.update_history()
         Printer.green(
             "map: %d points, %d keyframes" % (self.map.num_points(), self.map.num_keyframes())

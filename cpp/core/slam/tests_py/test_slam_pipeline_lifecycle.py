@@ -30,6 +30,8 @@ import tempfile
 import time
 import unittest
 import weakref
+
+import numpy as np
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -225,6 +227,37 @@ class PipelineLifecycleTests(unittest.TestCase):
         slam = self.make_slam(True)
         self.initialize(slam)
         self.assertFalse(slam.local_mapping.wait_stopped(timeout=0.2))
+
+    def test_tracking_history_anchors_frames_to_latest_keyframe(self):
+        # The final trajectory rebuilds each frame from the keyframe stored in the tracking
+        # history. That keyframe must be the most recent one at tracking time: a covisibility
+        # reference several keyframes back made the stored offset long, and after loop correction
+        # or GBA changed the keyframe relative poses those frames stood out as spikes.
+        slam = self.make_slam(False)
+        texture = self.initialize(slam)
+        tracked_Twc = {}
+        for i in range(2, 40):
+            image, depth = _frame(texture, i)
+            slam.track(image, None, depth, i, float(i))
+            self.assertEqual(slam.tracking.state, SlamState.OK, f"tracking lost at frame {i}")
+            tracked_Twc[slam.tracking.f_cur.id] = np.asarray(slam.tracking.f_cur.Twc()).copy()
+        # The motion model re-anchors the previous frame through the same history entry: the
+        # tracked camera must keep moving smoothly (0.02 m per frame along x in this sequence).
+        ids_sorted = sorted(tracked_Twc)
+        steps = [np.linalg.norm(tracked_Twc[b][:3, 3] - tracked_Twc[a][:3, 3]) for a, b in zip(ids_sorted, ids_sorted[1:])]
+        self.assertLess(max(steps), 5 * np.median(steps), f"tracked trajectory has a jump: {steps}")
+        history = slam.tracking.tracking_history_snapshot()
+        ref_ids = [kf.id for kf in history["kf_references"]]
+        frame_ids = list(history["ids"])
+        self.assertEqual(len(ref_ids), len(frame_ids))
+        keyframe_ids = sorted(set(ref_ids) | {kf.id for kf in slam.map.get_keyframes()})
+        self.assertGreater(len(set(ref_ids)), 1, "the test needs more than one keyframe")
+        for frame_id, ref_id in zip(frame_ids, ref_ids):
+            latest = max(k for k in keyframe_ids if k <= frame_id)
+            self.assertEqual(
+                ref_id, latest, f"frame {frame_id} is anchored to keyframe {ref_id}, not to the latest one ({latest})"
+            )
+        self.assertEqual(ref_ids, sorted(ref_ids))
 
     def test_threaded_tracking_snapshots_and_save_load(self):
         slam = self.make_slam(True)
