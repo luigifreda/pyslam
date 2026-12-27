@@ -30,6 +30,19 @@ namespace trajectory_tools {
 // Association functions
 // ================================================================
 
+// Interpolate the GT position between two consecutive samples, with ratio in [0,1).
+// The second sample is not used when ratio is 0 (the timestamps coincide).
+// Returns false if the result is not finite: datasets such as ScanNet store -inf poses for the
+// frames with lost tracking.
+inline bool interpolate_gt_position(const Eigen::Vector3d &gt0, const Eigen::Vector3d &gt1,
+                                    double ratio, Eigen::Vector3d &interpolated) {
+    if (ratio > 0.0)
+        interpolated = (1.0 - ratio) * gt0 + ratio * gt1;
+    else
+        interpolated = gt0;
+    return interpolated.allFinite();
+}
+
 struct AssocResult {
     Eigen::VectorXd timestamps;
     Eigen::Matrix<double, 3, Eigen::Dynamic> filter_points;
@@ -74,10 +87,11 @@ find_trajectories_associations(const std::vector<double> &filter_timestamps,
         if (dt < 0 || dt_gt <= 0 || abs_dt > max_align_dt)
             continue;
 
-        max_dt = std::max(max_dt, abs_dt);
-        double ratio = dt / dt_gt;
+        Eigen::Vector3d interpolated;
+        if (!interpolate_gt_position(gt_t_wi[j], gt_t_wi[j + 1], dt / dt_gt, interpolated))
+            continue; // lost GT tracking
 
-        Eigen::Vector3d interpolated = (1.0 - ratio) * gt_t_wi[j] + ratio * gt_t_wi[j + 1];
+        max_dt = std::max(max_dt, abs_dt);
 
         timestamps_associations.push_back(timestamp);
         filter_associations.push_back(filter_t_wi[i]);
@@ -104,6 +118,8 @@ find_trajectories_associations_eigen(const Eigen::Ref<const Eigen::VectorXd> &fi
 
     std::vector<int> kept_indices;
     kept_indices.reserve(num_filter_timestamps);
+    std::vector<Eigen::Vector3d> kept_gt_points;
+    kept_gt_points.reserve(num_filter_timestamps);
 
     double max_dt = 0.0;
 
@@ -128,8 +144,13 @@ find_trajectories_associations_eigen(const Eigen::Ref<const Eigen::VectorXd> &fi
         if (dt < 0 || dt_gt <= 0 || abs_dt > max_align_dt)
             continue;
 
+        Eigen::Vector3d interpolated;
+        if (!interpolate_gt_position(gt_t_wi.col(j), gt_t_wi.col(j + 1), dt / dt_gt, interpolated))
+            continue; // lost GT tracking
+
         max_dt = std::max(max_dt, abs_dt);
         kept_indices.push_back(static_cast<int>(i));
+        kept_gt_points.push_back(interpolated);
     }
 
     const size_t M = kept_indices.size();
@@ -140,19 +161,11 @@ find_trajectories_associations_eigen(const Eigen::Ref<const Eigen::VectorXd> &fi
 
     size_t k = 0;
     for (int idx : kept_indices) {
-        double timestamp = filter_timestamps(static_cast<Eigen::Index>(idx));
-        const double *upper = std::upper_bound(gt_ts_ptr, gt_ts_ptr + gt_size, timestamp);
-        int j = static_cast<int>(upper - gt_ts_ptr) - 1;
-
-        double dt = timestamp - gt_ts_ptr[j];
-        double dt_gt = gt_ts_ptr[j + 1] - gt_ts_ptr[j];
-        double ratio = dt / dt_gt;
-
-        out.timestamps(static_cast<Eigen::Index>(k)) = timestamp;
+        out.timestamps(static_cast<Eigen::Index>(k)) =
+            filter_timestamps(static_cast<Eigen::Index>(idx));
         out.filter_points.col(static_cast<Eigen::Index>(k)) =
             filter_t_wi.col(static_cast<Eigen::Index>(idx));
-        out.gt_points.col(static_cast<Eigen::Index>(k)) =
-            (1.0 - ratio) * gt_t_wi.col(j) + ratio * gt_t_wi.col(j + 1);
+        out.gt_points.col(static_cast<Eigen::Index>(k)) = kept_gt_points[k];
         ++k;
     }
 

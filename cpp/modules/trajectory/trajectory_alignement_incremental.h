@@ -131,7 +131,9 @@ class IncrementalTrajectoryAlignerNoLBA {
             return false;
 
         const double ratio = dt / dgt; // dt >=0 by construction; ratio in [0,1]
-        const Eigen::Vector3d gt_interp = (1.0 - ratio) * gt_pos_[j] + ratio * gt_pos_[j + 1];
+        Eigen::Vector3d gt_interp;
+        if (!interpolate_gt_position(gt_pos_[j], gt_pos_[j + 1], ratio, gt_interp))
+            return false; // lost GT tracking
 
         // Sample was successfully associated - incorporate it into statistics
         // Online paired update (Welford/Chan for cross-cov and var)
@@ -390,14 +392,12 @@ class IncrementalTrajectoryAligner {
                 const double abs_dt = std::abs(dt);
                 // Match batch alignment logic: check dt >= 0, dgt > 0, and abs_dt <= max_align_dt
                 if (dt >= 0.0 && dgt > 0.0 && abs_dt <= opts_.max_align_dt) {
-                    // Successfully associated
                     const double ratio = dt / dgt; // ratio in [0,1]
-                    const Eigen::Vector3d gt_interp =
-                        (1.0 - ratio) * gt_pos_[j] + ratio * gt_pos_[j + 1];
-
-                    gt_interp_pos_[i] = gt_interp;
-                    has_association_[i] = true;
-                    num_new++; // Count new associations
+                    // No association if the GT tracking is lost
+                    has_association_[i] = interpolate_gt_position(gt_pos_[j], gt_pos_[j + 1],
+                                                                  ratio, gt_interp_pos_[i]);
+                    if (has_association_[i])
+                        num_new++; // Count new associations
                 } else {
                     // No valid association
                     has_association_[i] = false;

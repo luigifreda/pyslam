@@ -143,6 +143,7 @@ def align_3d_points_with_svd_cpp(gt_points, est_points, find_scale=True):
 #         gt_timestamps: List of gt timestamps assumed to be in seconds
 #         gt_t_wi: List of 3D positions, ground truth trajectory
 #         max_align_dt: maximum time difference between filter and gt timestamps in seconds
+# Filter samples whose interpolated gt position is not finite (lost gt tracking) are skipped.
 def find_trajectories_associations(
     filter_timestamps, filter_t_wi, gt_timestamps, gt_t_wi, max_align_dt=1e-1, verbose=True
 ):
@@ -181,12 +182,17 @@ def find_trajectories_associations(
         if abs_dt > max_align_dt:
             continue
 
-        max_dt = max(max_dt, abs_dt)
         ratio = dt / dt_gt
 
         # assert 0 <= ratio < 1, f"ratio {ratio}"
 
-        gt_t_wi_interpolated = (1 - ratio) * gt_t_wi[j] + ratio * gt_t_wi[j + 1]
+        # the next gt sample is not needed (and can be lost) when the timestamps coincide
+        j_next = j + 1 if ratio > 0 else j
+        if not (np.isfinite(gt_t_wi[j]).all() and np.isfinite(gt_t_wi[j_next]).all()):
+            continue  # lost gt tracking
+
+        max_dt = max(max_dt, abs_dt)
+        gt_t_wi_interpolated = (1 - ratio) * gt_t_wi[j] + ratio * gt_t_wi[j_next]
 
         timestamps_associations.append(timestamp)
         gt_associations.append(gt_t_wi_interpolated)
@@ -219,6 +225,7 @@ def find_trajectories_associations_cpp(
 #         gt_timestamps: List of gt timestamps assumed to be in seconds
 #         gt_T_wi: List of ground truth poses, each one a [4x4] transformation matrix
 #         max_align_dt: maximum time difference between filter and gt timestamps in seconds
+# Filter poses that need a non-finite gt pose (lost gt tracking, e.g. in ScanNet) are skipped.
 def find_poses_associations(
     filter_timestamps, filter_T_wi, gt_timestamps, gt_T_wi, max_align_dt=1e-1, verbose=True
 ):
@@ -257,15 +264,21 @@ def find_poses_associations(
         if abs_dt > max_align_dt:
             continue
 
-        max_dt = max(max_dt, abs_dt)
         ratio = dt / dt_gt
 
         # assert 0 <= ratio < 1, f"ratio {ratio}"
 
+        # the next gt pose is not needed (and can be lost) when the timestamps coincide
+        j_next = j + 1 if ratio > 0 else j
+        if not (np.isfinite(gt_T_wi[j]).all() and np.isfinite(gt_T_wi[j_next]).all()):
+            continue  # lost gt tracking
+
+        max_dt = max(max_dt, abs_dt)
+
         gt_t_wi_j = gt_T_wi[j][:3, 3]
         gt_R_wi_j = gt_T_wi[j][:3, :3]
-        gt_t_wi_jp1 = gt_T_wi[j + 1][:3, 3]
-        gt_R_wi_jp1 = gt_T_wi[j + 1][:3, :3]
+        gt_t_wi_jp1 = gt_T_wi[j_next][:3, 3]
+        gt_R_wi_jp1 = gt_T_wi[j_next][:3, :3]
 
         t_wi_gt_interpolated = (
             1 - ratio
